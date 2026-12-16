@@ -4,6 +4,10 @@
 
 设备是模拟的，没有连接真实设备。
 
+![客厅，回家](预览_1_回家.jpg)
+
+![客厅，夜景](预览_3_夜景.jpg)
+
 ## 打开
 
 ```bash
@@ -37,6 +41,7 @@ python3 -m http.server 18931
 ```bash
 cd 照片级测试
 blender -b --factory-startup -P sky.py
+blender -b --factory-startup -P city.py
 bash all.sh > all.log 2>&1
 python3 finish.py
 ```
