@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>全屋智能规划</title>
+<meta name="claude:search" content="一个夜景三维户型模型，家具和智能设备都按真实尺寸建模并按户型自动摆放。直接点房子里的灯、窗帘、电视、空调、音箱、门锁等设备就能操作，打开时浮出全息影像；可以走进房间以人眼高度环顾，切换回家、观影、睡眠、离家场景，并查看装修前要预留的点位清单。类似数字孪生或智能家居控制。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style>
+/* VOICE  calm, premium product demo at night
+   IDEA   the home itself is the remote: touch the lamp, the curtain, the TV in the model, and it answers with light and a hologram
+   PICTURE full-screen night dollhouse of the recognised floor plan with real-size furniture and devices; holograms float in front of devices
+   COLOUR ink #0b0e16 ground, chalk #f2efe8 text, warm lamp #ffc58a, hologram cyan #7fe6ff, vermilion #ff4a1c only for wiring points
+   TYPE   Inter Tight + Noto Sans SC
+   LAYOUT the model fills the screen; scenes top centre, tools top right, source plan bottom left, hint bottom centre; phone: same, panels shrink */
+:root{color-scheme:dark;--bg:#0b0e16;--ink:#f2efe8;--mute:#a6a39c;--line:rgba(242,239,232,.12);--glass:rgba(16,19,28,.78);--lamp:#ffc58a;--holo:#7fe6ff;--pt:#ff4a1c}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Inter Tight","Noto Sans SC",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;inset:0;touch-action:none}
+#stage canvas{display:block}
+#labels{position:fixed;inset:0;pointer-events:none}
+.panel{position:fixed;z-index:5;background:var(--glass);border:1px solid var(--line);border-radius:16px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+#scenes{left:50%;transform:translateX(-50%);top:16px;display:flex;gap:6px;padding:6px}
+#scenes button,#tools button,#walk,#back,#btnPh{font:500 14px/1 inherit;color:var(--ink);background:none;border:0;border-radius:10px;padding:11px 16px;cursor:pointer;white-space:nowrap;min-height:40px}
+#scenes button:hover,#tools button:hover{background:rgba(242,239,232,.07)}
+#scenes button[aria-pressed=true]{background:#f2efe8;color:#0b0e16}
+#tools{right:max(16px,env(safe-area-inset-right,0px));top:16px;display:flex;gap:6px;padding:6px}
+#tools button[aria-pressed=true]{background:rgba(242,239,232,.12)}
+#tools #btnSnd[aria-pressed=true]{background:none}
+#tools #btnPts[aria-pressed=true]{background:rgba(255,74,28,.2);color:#ffb8a3}
+#title{left:max(16px,env(safe-area-inset-left,0px));top:16px;padding:14px 18px;max-width:300px}
+#title h1{font-size:20px;line-height:1.15;margin:0 0 4px;font-weight:600;letter-spacing:-.01em}
+#title p{margin:0;color:var(--mute);font-size:13px}
+#sheet{right:max(16px,env(safe-area-inset-right,0px));top:76px;bottom:16px;width:400px;display:none;flex-direction:column;overflow:hidden}
+#sheet.open{display:flex}
+#sheet header{padding:18px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:flex-start;justify-content:space-between}
+#sheet h2{margin:0;font-size:18px;font-weight:600}
+#sheet header p{margin:4px 0 0;color:var(--mute);font-size:13px}
+#sum{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+#sum div{background:rgba(242,239,232,.05);border-radius:10px;padding:10px 12px}
+#sum b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+#sum span{color:var(--mute);font-size:12.5px}
+#list{overflow:auto;padding:6px 18px 18px;flex:1;-webkit-user-select:text;user-select:text}
+#list h3{font-size:13px;color:var(--mute);font-weight:500;margin:14px 0 6px}
+#list table{width:100%;border-collapse:collapse;font-size:13px}
+#list td{padding:6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+#list td+td{padding-left:10px;color:var(--mute)}
+.copy{font:500 13px/1 inherit;color:#0b0e16;background:#f2efe8;border:0;border-radius:10px;padding:10px 14px;cursor:pointer;white-space:nowrap;min-height:40px}
+#src{left:max(16px,env(safe-area-inset-left,0px));bottom:16px;padding:10px;display:flex;gap:12px;align-items:center;width:320px}
+#src img{width:104px;border-radius:8px;background:#fff;flex:none}
+#src p{margin:0;font-size:12.5px;color:var(--mute)}
+#src b{color:var(--ink);font-weight:500;display:block;font-size:13.5px;margin-bottom:2px}
+#hint{left:50%;transform:translateX(-50%);bottom:16px;padding:6px 6px 6px 16px;display:flex;align-items:center;gap:10px;font-size:13.5px;color:var(--mute);white-space:nowrap}
+#walk{background:#f2efe8;color:#0b0e16}
+#walk[hidden]{display:none}
+#sub{position:fixed;z-index:6;left:50%;transform:translateX(-50%);top:76px;display:flex;gap:8px}
+#back,#btnPh{background:var(--glass);border:1px solid var(--line)}
+#btnPh::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#5c6270;margin-right:8px;vertical-align:1px}
+#btnPh.live::before{background:#8ff0b8;box-shadow:0 0 8px #8ff0b8}
+#btnPh.busy::before{background:#ffc58a}
+.sp{display:none;pointer-events:auto;font:500 13px/1 inherit;color:var(--ink);background:rgba(11,14,22,.72);border:1px solid rgba(127,230,255,.45);border-radius:99px;padding:10px 14px;min-height:36px;cursor:pointer;white-space:nowrap}
+.inside .sp.here{display:block}
+.touring .sp,.touring #sub{display:none!important}
+#back[hidden],#btnPh[hidden]{display:none}
+.inside #src{display:none}
+#tip{position:fixed;z-index:7;pointer-events:none;padding:7px 11px;border-radius:9px;background:rgba(11,14,22,.92);border:1px solid rgba(127,230,255,.35);font-size:13px;white-space:nowrap;opacity:0;transition:opacity .12s}
+#tip small{color:var(--mute);margin-left:8px}
+.pt{width:12px;height:12px;border-radius:50%;border:1.5px solid #fff3ec;background:var(--pt);box-shadow:0 0 0 5px rgba(255,74,28,.22)}
+.pts-off .pt{display:none}
+.hs{display:none;width:30px;height:30px;place-items:center}
+.hs::before{content:"";width:8px;height:8px;border-radius:50%;background:#dff8ff;box-shadow:0 0 0 1.5px rgba(127,230,255,.5),0 0 12px rgba(127,230,255,.9);animation:hs 2.4s ease-in-out infinite}
+@keyframes hs{50%{box-shadow:0 0 0 8px rgba(127,230,255,.08),0 0 14px rgba(127,230,255,.6)}}
+.inside .hs.here{display:grid}
+.touring .hs,.touring #hint,.touring #tip{display:none!important}
+#cap{position:fixed;left:max(40px,env(safe-area-inset-left,0px));bottom:44px;z-index:4;pointer-events:none;opacity:0;transform:translateY(8px);transition:opacity .6s,transform .6s}
+#cap.on{opacity:1;transform:none}
+#cap b{display:block;font-size:34px;font-weight:600;line-height:1.1;text-shadow:0 2px 24px rgba(0,0,0,.6)}
+#cap span{color:rgba(242,239,232,.85);font-size:15px;text-shadow:0 1px 12px rgba(0,0,0,.8)}
+.touring #src,.touring #scenes,.touring #title,.touring #note{display:none}
+@media(prefers-reduced-motion:reduce){.hs::before{animation:none}}
+.rl{color:rgba(242,239,232,.78);font-size:12.5px;text-align:center;line-height:1.2;text-shadow:0 1px 8px rgba(0,0,0,.8)}
+.rl small{display:block;color:rgba(242,239,232,.5);font-size:11px}
+.inside .rl{display:none}
+#note{position:fixed;right:max(16px,env(safe-area-inset-right,0px));bottom:16px;z-index:4;font-size:12px;color:var(--mute);max-width:330px;text-align:right}
+#load{position:fixed;inset:0;display:grid;place-items:center;z-index:9;background:var(--bg);color:var(--mute);font-size:14px}
+body.hov #stage{cursor:pointer}
+@media(max-width:1100px){#note{display:none}}
+@media(max-width:900px){#src{display:none}#sheet{width:min(400px,calc(100% - 32px))}#title{display:none}}
+@media(max-width:600px){
+#scenes{top:12px;left:12px;right:12px;transform:none;overflow-x:auto}
+#tools{top:74px;left:12px;right:12px;justify-content:space-between}
+#sub{top:136px}
+#hint{bottom:12px;left:12px;right:12px;transform:none;white-space:normal;justify-content:space-between;min-height:44px}
+#tools button,#scenes button{padding:11px 13px}
+#scenes{justify-content:space-between}
+#cap{left:20px;bottom:40px}#cap b{font-size:28px}
+#sheet{top:12px;bottom:12px;left:12px;right:12px;width:auto}
+}
+</style>
+</head>
+<body>
+<div id="load">正在把户型立成 3D…</div>
+<div id="stage"></div>
+<div id="labels"></div>
+<header id="title" class="panel"><h1>全屋智能规划</h1><p id="meta">户型一 · 按户型自动布点</p></header>
+<nav id="scenes" class="panel" aria-label="场景">
+  <button data-s="home" aria-pressed="true">回家</button>
+  <button data-s="movie" aria-pressed="false">观影</button>
+  <button data-s="sleep" aria-pressed="false">睡眠</button>
+  <button data-s="away" aria-pressed="false">离家</button>
+</nav>
+<div id="tools" class="panel">
+  <button id="btnTour" aria-pressed="false">一镜漫游</button>
+  <button id="btnPts" aria-pressed="false">点位</button>
+  <button id="btnList" aria-pressed="false">点位清单</button>
+  <button id="btnSnd" aria-pressed="true">声音</button>
+</div>
+<div id="sub"><button id="back" hidden>看全屋</button><button id="btnPh" hidden aria-pressed="true">照片级</button></div>
+<section id="sheet" class="panel" aria-label="点位清单">
+  <header><div><h2>装修前要预留的点位</h2><p>交给水电师傅：开槽、穿管、预留电源都在刷墙之前做。</p></div><button class="copy" id="btnCopy">复制清单</button></header>
+  <div id="sum"></div>
+  <div id="list"></div>
+</section>
+<div id="src" class="panel"><img src="plan.jpg" alt="原始户型图"><p><b>识别自这张户型图</b><span id="srcInfo"></span></p></div>
+<div id="hint" class="panel"><span id="hintTxt">点一个房间走进去 · 灯、窗帘、电视都能直接点</span><button id="walk" hidden>走进去</button></div>
+<div id="tip"></div>
+<div id="cap"><b></b><span></span></div>
+<div id="note">演示：设备为模拟，家具和设备按真实尺寸建模、按户型自动摆放，未连接真实设备。</div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+{
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const H = 2.8, SILL = 0.9, WTOP = 2.3, DOOR = 2.1;
+const loader = new GLTFLoader();
+// 模型以 base64 存在 models.json（由 models/pack.py 从两个 .glb 打包）
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0)).buffer;
+const [M, PK] = await Promise.all(['model.json', 'models.json'].map((u) => fetch(u).then((r) => r.json())));
+const [GF, GD, GL] = await Promise.all([PK.furniture, PK.devices, PK.living].map((t) => loader.parseAsync(unb64(t), '')));
+const LIB = {};
+for (const g of [GF, GD]) g.scene.traverse((o) => { if (/^[FD]_/.test(o.name) && !LIB[o.name]) LIB[o.name] = o; });
+for (const o of Object.values(LIB)) o.traverse((m) => { if (m.isMesh && /Mirror|Aluminium/.test(m.material.name)) m.material.userData.shiny = true; });
+const SIZE = {};
+for (const [k, o] of Object.entries(LIB)) { const c = o.clone(true); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); c.updateMatrixWorld(true); SIZE[k] = new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()); }
+const [bx0, by0, bx1, by1] = M.bbox, CX = (bx0 + bx1) / 2, CY = (by0 + by1) / 2;
+const V = (x, y, h = 0) => new THREE.Vector3(x - CX, h, y - CY);
+
+// ---------- 几何工具（平面坐标，米，y 向下 = 南） ----------
+const inside = (p, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c; } return c; };
+const segDist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1; let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+const rooms = M.rooms.map((r, i) => ({ ...r, i, id: 'r' + i, items: [], devs: [] }));
+const roomAt = (p) => rooms.find((r) => inside(p, r.poly));
+const solidWalls = M.walls.filter((w) => w.kind !== 'virtual' && w.kind !== 'railing');
+const thickAt = (p) => { let best = .12, d0 = 9; for (const w of solidWalls) { const d = segDist(p, [w.x1, w.y1], [w.x2, w.y2]); if (d < d0) { d0 = d; best = w.thick; } } return best; };
+const openings = [];
+for (const w of M.walls) {
+  const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), u = [(w.x2 - w.x1) / L, (w.y2 - w.y1) / L], n = [-u[1], u[0]];
+  for (const o of w.openings) {
+    const s = (o.s0 + o.s1) / 2, c = [w.x1 + u[0] * s, w.y1 + u[1] * s];
+    const a = roomAt([c[0] + n[0] * .35, c[1] + n[1] * .35]), b = roomAt([c[0] - n[0] * .35, c[1] - n[1] * .35]);
+    openings.push({ ...o, w, u, n, c, a: o.s0, b: o.s1, rooms: [a, b].filter(Boolean) });
+  }
+}
+const sideDir = (o, r) => (r === roomAt([o.c[0] + o.n[0] * .35, o.c[1] + o.n[1] * .35]) ? o.n : [-o.n[0], -o.n[1]]);
+function edges(r) {
+  const p = r.poly.slice(), out = [];
+  const pts = p.filter((q, i) => { const a = p[(i - 1 + p.length) % p.length], b = p[(i + 1) % p.length]; return Math.abs((q[0] - a[0]) * (b[1] - a[1]) - (q[1] - a[1]) * (b[0] - a[0])) > 1e-3; });
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < .3) continue;
+    const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; let n = [-u[1], u[0]];
+    const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (!inside([m[0] + n[0] * .2, m[1] + n[1] * .2], r.poly)) n = [-n[0], -n[1]];
+    out.push({ a, b, L, u, n, t: thickAt(m) / 2 });
+  }
+  return out;
+}
+const ek = (e) => [e.a, e.b].map((p) => p.map((v) => v.toFixed(2)).join(',')).join('|');
+function free(r, e, mode) {
+  const step = .1, ok = [];
+  for (let s = .05; s < e.L; s += step) {
+    const p = [e.a[0] + e.u[0] * s, e.a[1] + e.u[1] * s];
+    let solid = solidWalls.some((w) => segDist(p, [w.x1, w.y1], [w.x2, w.y2]) < .12);
+    if (solid) for (const o of openings) {
+      if (o.type === 'window' && mode === 'low') continue;
+      if (segDist(p, [o.w.x1, o.w.y1], [o.w.x2, o.w.y2]) > .12) continue;
+      const t = (p[0] - o.w.x1) * o.u[0] + (p[1] - o.w.y1) * o.u[1], pad = o.type === 'window' ? .1 : .35;
+      if (t > o.a - pad && t < o.b + pad) { solid = false; break; }
+    }
+    ok.push(solid);
+  }
+  const iv = []; let st = null;
+  ok.forEach((v, k) => { const s = .05 + k * step; if (v && st === null) st = s; if ((!v || k === ok.length - 1) && st !== null) { iv.push([st, v ? s : s - step]); st = null; } });
+  return iv.filter(([a, b]) => b - a > .4).map(([a, b]) => ({ e, s0: a, s1: b, len: b - a }));
+}
+const ptOn = (e, s, d) => [e.a[0] + e.u[0] * s + e.n[0] * d, e.a[1] + e.u[1] * s + e.n[1] * d];
+const rectOn = (e, s, w, d0, d1) => [ptOn(e, s - w / 2, d0), ptOn(e, s + w / 2, d0), ptOn(e, s + w / 2, d1), ptOn(e, s - w / 2, d1)];
+const bb = (q) => { const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+const hit = (A, B) => A[0] < B[2] && A[2] > B[0] && A[1] < B[3] && A[3] > B[1];
+const fits = (r, q) => q.every((p) => inside(p, r.poly)) && !r.items.some((it) => hit(bb(q), it.bb));
+const wallName = (n) => Math.abs(n[1]) > Math.abs(n[0]) ? (n[1] > 0 ? '北墙' : '南墙') : (n[0] > 0 ? '西墙' : '东墙');
+for (const o of openings) if (o.type !== 'window') for (const r of o.rooms) {
+  const half = (o.b - o.a) / 2 + .1, m = o.c, dir = sideDir(o, r);
+  const q = [[m[0] - o.u[0] * half, m[1] - o.u[1] * half], [m[0] + o.u[0] * half, m[1] + o.u[1] * half]];
+  q.push([q[1][0] + dir[0] * .95, q[1][1] + dir[1] * .95], [q[0][0] + dir[0] * .95, q[0][1] + dir[1] * .95]);
+  r.items.push({ kind: 'clear', bb: bb(q) });
+}
+
+// ---------- 三维场景 ----------
+const stage = $('#stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+const css = new CSS2DRenderer(); css.setSize(innerWidth, innerHeight); $('#labels').appendChild(css.domElement);
+document.body.classList.add('pts-off');
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0b0e16);
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, .03, 200);
+const span = Math.max(bx1 - bx0, by1 - by0);
+const HOME_POS = new THREE.Vector3(-span * .62, span * 1.62, span * 1.4);
+if (innerWidth / innerHeight < 1) HOME_POS.multiplyScalar(Math.min(2.5, 1.12 / Math.max(.4, innerWidth / innerHeight)));
+camera.position.copy(HOME_POS);
+let insideRoom = null;
+const frame = () => { const W = innerWidth, Hh = innerHeight; camera.aspect = W / Hh; if (insideRoom) camera.clearViewOffset(); else if (W > 900) camera.setViewOffset(W, Hh, 0, -Hh * .02, W, Hh); else camera.setViewOffset(W, Hh, 0, Hh * .06, W, Hh); camera.updateProjectionMatrix(); };
+frame();
+const controls = new OrbitControls(camera, renderer.domElement);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), .04).texture; scene.environmentIntensity = .16;
+const shiny = (m) => { m.envMap = scene.environment; m.envMapIntensity = .75; return m; };
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), .32, .55, .92); composer.addPass(bloom); composer.addPass(new OutputPass());
+composer.setPixelRatio(Math.min(devicePixelRatio, 2)); composer.setSize(innerWidth, innerHeight);
+controls.enableDamping = true; controls.maxPolarAngle = 1.25; controls.minDistance = 4; controls.maxDistance = Math.max(span * 3.2, HOME_POS.length() * 1.15);
+scene.add(new THREE.HemisphereLight(0x8c9bc4, 0x0b0e16, .55));
+const moon = new THREE.DirectionalLight(0xa9b8ff, .5); moon.position.set(-8, 14, -6); moon.castShadow = true;
+moon.shadow.mapSize.set(2048, 2048); Object.assign(moon.shadow.camera, { left: -span, right: span, top: span, bottom: -span }); scene.add(moon);
+
+const tex = (draw, rep) => { const c = document.createElement('canvas'); c.width = c.height = 512; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep, rep); t.anisotropy = 8; return t; };
+let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const wood = tex((g) => { for (let i = 0; i < 8; i++) { const l = 52 + rnd() * 10; g.fillStyle = `hsl(28,38%,${l - 18}%)`; g.fillRect(0, i * 64, 512, 64); g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, i * 64, 512, 2); g.fillRect(rnd() * 512, i * 64, 2, 64); } }, .55);
+{ const im = new Image(); im.onload = () => { wood.dispose(); wood.image = im; wood.repeat.set(1 / 1.9, 1 / 1.9); wood.needsUpdate = true; }; im.src = 'photo/floor.jpg'; }
+const tile = tex((g) => { g.fillStyle = '#d4d1cb'; g.fillRect(0, 0, 512, 512); g.fillStyle = 'rgba(0,0,0,.18)'; for (let i = 0; i <= 4; i++) { g.fillRect(i * 128, 0, 2, 512); g.fillRect(0, i * 128, 512, 2); } }, 1.6);
+const rugT = tex((g) => { g.fillStyle = '#6f645a'; g.fillRect(0, 0, 512, 512); g.strokeStyle = 'rgba(242,239,232,.22)'; g.lineWidth = 10; g.strokeRect(30, 30, 452, 452); g.lineWidth = 3; g.strokeRect(60, 60, 392, 392); }, 1);
+rugT.repeat.set(1, 1);
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .85, ...o });
+const M_WALL = mat(0xe9e5de), M_CAP = mat(0x2b2d33), M_GLASS = mat(0x9fc0d6, { transparent: true, opacity: .16, roughness: .05, depthWrite: false });
+const M_SKIRT = mat(0xf6f3ee, { roughness: .6 });
+const FL = { living: mat(0xffffff, { map: wood }), dining: mat(0xffffff, { map: wood }), bedroom: mat(0xffffff, { map: wood }), office: mat(0xffffff, { map: wood }), kitchen: mat(0xffffff, { map: tile }), bathroom: mat(0xffffff, { map: tile }), balcony: mat(0x8f8a82) };
+const floors = [], ceils = [], walls3 = [], furn = [], obst = [];
+const M_CEIL = mat(0xf1eee8, { side: THREE.DoubleSide });
+for (const r of rooms) {
+  const sh = new THREE.Shape(r.poly.map(([x, y]) => new THREE.Vector2(x - CX, -(y - CY))));
+  const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2);
+  const m = new THREE.Mesh(g, FL[r.type] || mat(0xbab6ae)); m.receiveShadow = true; m.userData.room = r; scene.add(m); floors.push(m);
+  if (r.type !== 'balcony' || true) { const c = new THREE.Mesh(g, M_CEIL); c.position.y = H - .005; c.castShadow = true; c.visible = false; scene.add(c); ceils.push(c); }
+  const el = document.createElement('div'); el.className = 'rl'; el.innerHTML = `${esc(r.name)}<small>${esc(r.area)} m²</small>`;
+  const lab = new CSS2DObject(el); lab.position.copy(V(...r.center, .05)); scene.add(lab);
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(span * 6, span * 6), mat(0x10141d)); ground.rotation.x = -Math.PI / 2; ground.position.y = -.02; ground.receiveShadow = true; scene.add(ground);
+// 窗外夜景：进屋后才出现的一圈楼群
+const city = (() => { // 窗外江景：和照片级全景用同一张夜景，方向一致
+  const t = new THREE.TextureLoader().load('photo/city.jpg'); t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
+  const c = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({ uniforms: { t: { value: t } }, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'uniform sampler2D t; varying vec3 d; void main(){ vec3 n = normalize(d); gl_FragColor = vec4(pow(texture2D(t, vec2(.5 + atan(n.z, n.x) / 6.2831853, clamp(asin(n.y) / 1.5707963 + .5, .002, .998))).rgb, vec3(2.2)) * .45, 1.); }' })); c.renderOrder = -1; c.raycast = () => {}; scene.add(c); return c;
+})();
+function wallBox(w, s0, s1, z0, z1, m, th) {
+  const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), u = [(w.x2 - w.x1) / L, (w.y2 - w.y1) / L];
+  if (s1 - s0 < .01 || z1 - z0 < .01) return;
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(s1 - s0, z1 - z0, th ?? w.thick), m);
+  const s = (s0 + s1) / 2; mesh.position.copy(V(w.x1 + u[0] * s, w.y1 + u[1] * s, (z0 + z1) / 2));
+  mesh.rotation.y = -Math.atan2(u[1], u[0]); mesh.castShadow = mesh.receiveShadow = m !== M_GLASS; scene.add(mesh); if (m === M_WALL || m.color?.getHex() === 0x3a3430) walls3.push(mesh);
+  if (m === M_WALL && z0 === 0) { const k = new THREE.Mesh(new THREE.BoxGeometry(s1 - s0, .08, w.thick + .024), M_SKIRT); k.position.copy(mesh.position); k.position.y = .04; k.rotation.y = mesh.rotation.y; k.receiveShadow = true; scene.add(k); }
+}
+for (const w of M.walls) {
+  if (w.kind === 'virtual') continue;
+  const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), t = w.thick;
+  if (w.kind === 'railing') { wallBox(w, 0, L, 0, 1.05, M_GLASS, .04); wallBox(w, 0, L, 1.05, 1.1, M_CAP, .06); continue; }
+  let cur = -t / 2;
+  for (const o of w.openings) {
+    wallBox(w, cur, o.s0, 0, H, M_WALL);
+    if (o.type === 'window') { wallBox(w, o.s0, o.s1, 0, SILL, M_WALL); wallBox(w, o.s0, o.s1, WTOP, H, M_WALL); wallBox(w, o.s0, o.s1, SILL, WTOP, M_GLASS, .03); }
+    else wallBox(w, o.s0, o.s1, o.type === 'sliding' ? WTOP : DOOR, H, M_WALL);
+    if (o.type === 'entry') wallBox(w, o.s0 + .02, o.s1 - .02, 0, DOOR - .01, mat(0x3a3430, { roughness: .6 }), .05);
+    cur = o.s1;
+  }
+  wallBox(w, cur, L + t / 2, 0, H, M_WALL); wallBox(w, -t / 2, L + t / 2, H, H + .015, M_CAP);
+}
+
+// ---------- 摆模型：前方（模型 +Z）朝向 face（平面方向） ----------
+const yaw = (f) => Math.atan2(f[0], f[1]);
+function inst(name, p, h, face, opts = {}) {
+  const o = LIB[name].clone(true); o.position.copy(V(p[0], p[1], h)); o.rotation.set(0, yaw(face), 0);
+  if (opts.sx) o.scale.x = opts.sx;
+  o.traverse((m) => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; if (opts.own) m.material = m.material.clone(); if (m.material.userData.shiny) shiny(m.material); } });
+  scene.add(o);
+  if (name.startsWith('F_')) {
+    const b = new THREE.Box3().setFromObject(o), f = { name, o, b, face }; o.userData.furn = f; furn.push(f); f.sz = [SIZE[name].x * (opts.sx || 1), SIZE[name].z, SIZE[name].y];
+    obst.push([b.min.x + CX, b.min.z + CY, b.max.x + CX, b.max.z + CY]);
+  }
+  return o;
+}
+function put(r, name, e, s, face, kind, opts = {}) {
+  const sz = SIZE[name], w = opts.w ?? sz.x, d = sz.z, d0 = opts.d0 ?? e.t + .02;
+  const q = rectOn(e, s, w, d0, d0 + d);
+  if (!opts.force && !fits(r, q)) return null;
+  const c = ptOn(e, s, d0 + d / 2);
+  const o3 = inst(name, c, 0, face, { sx: opts.w ? opts.w / sz.x : 0, own: opts.own });
+  if (kind) r.items.push({ kind, bb: bb(q) });
+  return { q, c, e, s, o3 };
+}
+function against(r, mode, name, prefer, exclude = []) {
+  const w = SIZE[name].x, ex = exclude.map(ek);
+  const ivs = edges(r).flatMap((e) => free(r, e, mode)).filter((iv) => iv.len >= w && !ex.includes(ek(iv.e)));
+  ivs.sort((a, b) => (prefer ? prefer(b) - prefer(a) : b.len - a.len));
+  for (const iv of ivs) for (const s of [(iv.s0 + iv.s1) / 2, iv.s0 + w / 2 + .05, iv.s1 - w / 2 - .05]) { const res = put(r, name, iv.e, s, iv.e.n, name); if (res) return res; }
+  return null;
+}
+const tvSpot = {};
+for (const r of rooms) {
+  if (r.type === 'living') {
+    const depth = (iv) => { const s = (iv.s0 + iv.s1) / 2; let d = .4; while (d < 8 && inside(ptOn(iv.e, s, d), r.poly)) d += .1; return d; };
+    const tv = against(r, 'tall', 'F_tvstand', (iv) => (depth(iv) >= 3 ? 100 : 0) + iv.len);
+    if (tv) {
+      tvSpot[r.id] = tv;
+      let d = .6; while (d < 7 && inside(ptOn(tv.e, tv.s, d + 1.2), r.poly)) d += .1;
+      const dist = Math.min(d, 4.1), back = [-tv.e.n[0], -tv.e.n[1]];
+      if (dist > 2.6) {
+        const sofaQ = rectOn(tv.e, tv.s, SIZE.F_sofa.x, dist - SIZE.F_sofa.z, dist);
+        if (fits(r, sofaQ)) {
+          inst('F_sofa', ptOn(tv.e, tv.s, dist - SIZE.F_sofa.z / 2), 0, back); r.items.push({ kind: 'sofa', bb: bb(sofaQ) });
+          r.coffee = ptOn(tv.e, tv.s, dist - 1.75); inst('F_coffee', r.coffee, 0, back); r.sofaD = dist;
+          const rug = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 2.1), mat(0xffffff, { map: rugT })); rug.rotation.set(-Math.PI / 2, 0, -yaw(back)); rug.position.copy(V(...ptOn(tv.e, tv.s, dist - 1.3), .006)); rug.receiveShadow = true; scene.add(rug); r.rug = rug;
+        }
+      }
+      const pc = ptOn(tv.e, Math.min(tv.s + 1.6, tv.e.L - .4), .45); if (inside(pc, r.poly)) inst('F_plant', pc, 0, tv.e.n);
+    }
+  }
+  if (r.type === 'dining') {
+    const [x0, y0, x1, y1] = bb(r.poly), along = x1 - x0 > y1 - y0, c = r.center;
+    const fw = along ? [1, 0] : [0, 1], side = along ? [0, 1] : [1, 0];
+    inst('F_dtable', c, 0, side); r.items.push({ kind: 'table', bb: bb([[c[0] - (along ? .9 : .45), c[1] - (along ? .45 : .9)], [c[0] + (along ? .9 : .45), c[1] + (along ? .45 : .9)]]) });
+    for (const k of [-.55, 0, .55]) for (const sd of [-1, 1]) { const p = [c[0] + fw[0] * k + side[0] * sd * .62, c[1] + fw[1] * k + side[1] * sd * .62]; inst('F_chair', p, 0, [-side[0] * sd, -side[1] * sd]); }
+  }
+  if (r.type === 'bedroom') {
+    const bed = against(r, 'low', 'F_bed', (iv) => iv.len - (iv.e.L < 2.8 ? 2 : 0));
+    if (bed) { r.bedEdge = bed.e; r.bedS = bed.s; for (const sd of [-1, 1]) { const ns = put(r, 'F_ns', bed.e, bed.s + sd * 1.25, bed.e.n, 'ns', { own: true }); if (ns) (r.lamps ??= []).push(ns); } }
+    against(r, 'tall', 'F_wardrobe', null, bed ? [bed.e] : []);
+  }
+  if (r.type === 'kitchen') for (const iv of edges(r).flatMap((e) => free(r, e, 'low')).sort((a, b) => b.len - a.len)) {
+    if ((r.counters || []).length >= 2) break;
+    const w0 = Math.min(iv.len - .1, 3.2), cut = SIZE.F_counter.z + .14, w1 = Math.min(iv.len - cut, 2.6); // 转角处让出另一段台面的深度，拼成 L 形
+    for (const [w, c] of [[w0, (iv.s0 + iv.s1) / 2], [w1, iv.s0 + w1 / 2], [w1, iv.s1 - w1 / 2]]) { if (w < .9) continue; const ct = put(r, 'F_counter', iv.e, c, iv.e.n, 'counter', { w }); if (ct) { (r.counters ??= []).push({ e: iv.e, s: ct.s, w }); break; } }
+  }
+  if (r.type === 'bathroom') { against(r, 'tall', 'F_vanity') || against(r, 'low', 'F_vanity'); against(r, 'low', 'F_toilet'); }
+  if (r.type === 'balcony') for (const p of [r.poly[0], r.poly[3]]) { const c = [p[0] + (r.center[0] - p[0]) * .15, p[1] + (r.center[1] - p[1]) * .15]; if (inside(c, r.poly)) inst('F_plant', c, 0, [0, -1]); }
+}
+
+// ---------- 硬装细节：电视墙木饰面、挂画、餐厅吊灯 ----------
+const oak = tex((g) => { g.fillStyle = '#b98f63'; g.fillRect(0, 0, 512, 512); for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '90,55,25' : '240,205,160'},${.04 + rnd() * .08})`; g.fillRect(rnd() * 512, 0, 1 + rnd() * 3, 512); } }, 1);
+const tileW = mat(0xffffff, { roughness: .25, map: (() => { const t = tex((g) => { g.fillStyle = '#eef0ea'; g.fillRect(0, 0, 512, 512); g.fillStyle = 'rgba(70,80,70,.22)'; for (let y = 0; y < 8; y++) { g.fillRect(0, y * 64, 512, 2); for (let x = 0; x < 4; x++) g.fillRect(x * 128 + (y % 2) * 64, y * 64, 2, 64); } }, 1); t.repeat.set(3, 1); return t; })() });
+const wallFree = (r, e, s, w) => free(r, e, 'tall').some((iv) => iv.s0 <= s - w / 2 && iv.s1 >= s + w / 2);
+const onWall = (o, e, s, d, h) => { o.position.copy(V(...ptOn(e, s, d), h)); o.rotation.y = yaw(e.n); scene.add(o); return o; };
+let artN = 0;
+function art(e, s, w, h, y) {
+  const k = artN++, t = tex((g) => { g.fillStyle = ['#e9e1d3', '#dfe3dc', '#eadfd6'][k % 3]; g.fillRect(0, 0, 512, 512); const C = [['#c8643c', '#2f4858', '#e0b36a'], ['#5f7d6b', '#d9a08b', '#33413c'], ['#3d5a80', '#e0a458', '#b5533c']][k % 3];
+    g.fillStyle = C[0]; g.beginPath(); g.arc(200 + k * 30, 190, 96, 0, 7); g.fill(); g.fillStyle = C[1]; g.beginPath(); g.moveTo(0, 512); g.lineTo(0, 350); g.bezierCurveTo(140, 270, 260, 440, 512, 300); g.lineTo(512, 512); g.fill(); g.fillStyle = C[2]; g.beginPath(); g.moveTo(0, 512); g.lineTo(0, 440); g.bezierCurveTo(180, 380, 300, 500, 512, 410); g.lineTo(512, 512); g.fill(); }, 1);
+  const fr = onWall(new THREE.Mesh(new THREE.BoxGeometry(w + .05, h + .05, .03), mat(0x8a6a48, { roughness: .5 })), e, s, e.t + .016, y); fr.castShadow = true;
+  onWall(new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(0xffffff, { map: t, roughness: .7 })), e, s, e.t + .033, y);
+}
+for (const r of rooms) {
+  const tv = tvSpot[r.id];
+  if (tv) {
+    const half = Math.min(1.5, tv.s - .15, tv.e.L - tv.s - .15), n = Math.floor(half * 2 / .06), im = new THREE.InstancedMesh(new THREE.BoxGeometry(.042, H - .09, .022), mat(0xb09a88, { map: oak, roughness: .6 }), n), mm = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) im.setMatrixAt(i, mm.makeTranslation(-half + .03 + i * .06, 0, 0)); im.castShadow = im.receiveShadow = true; onWall(im, tv.e, tv.s, tv.e.t + .012, H / 2 + .035);
+    onWall(new THREE.Mesh(new THREE.PlaneGeometry(half * 2, H - .09), mat(0x4a3a2c)), tv.e, tv.s, tv.e.t + .003, H / 2 + .035); r.panelHalf = half;
+  }
+  if (r.bedEdge) { const s = r.bedS; if (wallFree(r, r.bedEdge, s, 1.3)) art(r.bedEdge, s, 1.1, .7, 1.62); }
+  if (r.type === 'living' || r.type === 'dining') { const iv = edges(r).filter((e) => e !== tv?.e && ek(e) !== (tv ? ek(tv.e) : '')).flatMap((e) => free(r, e, 'tall')).filter((v) => v.len > 1.4).sort((a, b) => b.len - a.len)[r.type === 'living' ? 1 : 0]; if (iv) art(iv.e, (iv.s0 + iv.s1) / 2, .8, 1.05, 1.5); }
+}
+
+// 厨房：窗下水槽，另一面灶台、烟机和吊柜
+const hobs = [];
+for (const r of rooms) for (const c of r.counters || []) {
+  const top = SIZE.F_counter.y, dp = SIZE.F_counter.z, win = openings.find((o) => o.type === 'window' && segDist(ptOn(c.e, c.s, 0), [o.w.x1, o.w.y1], [o.w.x2, o.w.y2]) < .2);
+  const box = (w, h, d, m, s1, d1, y) => { const o = onWall(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m), c.e, s1, d1, y); o.castShadow = o.receiveShadow = true; return o; };
+  const steel = shiny(mat(0xb9bec4, { metalness: .9, roughness: .28 })), dark = mat(0x14161b, { roughness: .12, metalness: .3 }), cab = mat(0xcfd6cb, { roughness: .55 });
+  if (win) {
+    const sw = THREE.MathUtils.clamp((win.c[0] - c.e.a[0]) * c.e.u[0] + (win.c[1] - c.e.a[1]) * c.e.u[1], c.s - c.w / 2 + .45, c.s + c.w / 2 - .45), m = c.e.t + .02 + dp / 2;
+    box(.7, .012, .42, steel, sw, m, top + .004); box(.62, .006, .34, mat(0x5c636b, { metalness: .8, roughness: .4 }), sw, m, top + .012);
+    const tap = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [0, .26, 0], [0, .35, .05], [0, .34, .14], [0, .27, .17]].map((p) => new THREE.Vector3(...p))), 32, .013, 10), steel); onWall(tap, c.e, sw, c.e.t + .09, top);
+    box(.34, .02, .22, mat(0xa9794c), sw + (sw > c.s ? -.75 : .75), m, top + .012);
+  } else {
+    const m = c.e.t + .02 + dp / 2; box(.72, .012, .42, dark, c.s, m, top + .006);
+    for (const q of [-.18, .18]) { const rm = new THREE.MeshStandardMaterial({ color: 0x3a2320, emissive: 0xff5a2a, emissiveIntensity: 0 }), g = new THREE.Mesh(new THREE.RingGeometry(.075, .09, 48), rm); g.rotation.x = -Math.PI / 2; g.position.copy(V(...ptOn(c.e, c.s + q, m), top + .0135)); scene.add(g); hobs.push(rm); }
+    const hw = .76; box(hw, .05, .46, steel, c.s, c.e.t + .25, 1.62); box(.3, H - 1.66, .26, steel, c.s, c.e.t + .15, (H + 1.64) / 2 - .01);
+    for (const sd of [-1, 1]) { const w = c.w / 2 - hw / 2 - .02; if (w > .3 && wallFree(r, c.e, c.s + sd * (hw / 2 + .01 + w / 2), w - .1)) { box(w, .75, .34, cab, c.s + sd * (hw / 2 + .01 + w / 2), c.e.t + .18, 1.95); box(.012, .16, .015, dark, c.s + sd * (hw / 2 + .06), c.e.t + .36, 1.68); } }
+    box(c.w, 1.56 - top, .012, tileW, c.s, c.e.t + .008, (1.56 + top) / 2);
+  }
+}
+
+// ---------- 设备 ----------
+const devs = [], proxies = [];
+const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+function addDev(r, kind, name, p, h, req, o = {}) {
+  const d = { id: 'd' + devs.length, room: r, kind, name, p, h, req, ctl: !!o.ctl, concept: !!o.concept, val: 0, where: o.where || '', face: o.face || [0, 1], fx: {} };
+  devs.push(d); r.devs.push(d);
+  if (o.model) d.model = inst(o.model, p, h, d.face, { own: true });
+  const pos = V(p[0], p[1], h + (o.dy ?? 0)), px = new THREE.Mesh(new THREE.SphereGeometry(o.hit ?? .22, 8, 6), proxyMat);
+  px.position.copy(pos); px.userData.dev = d; scene.add(px); proxies.push(px); d.center = pos;
+  const el = document.createElement('div'); el.className = 'pt'; const mk = new CSS2DObject(el); mk.position.copy(pos); scene.add(mk);
+  if (o.concept) el.style.visibility = 'hidden';
+  const hs = document.createElement('div'); hs.className = 'hs'; const hk = new CSS2DObject(hs); hk.position.copy(pos).add(new THREE.Vector3(d.face[0] * .12, 0, d.face[1] * .12)); scene.add(hk); d.hs = hs;
+  return d;
+}
+const matsOf = (d, name) => { const out = []; d.model?.traverse((m) => { if (m.isMesh && m.material.name === name) out.push(m.material); }); return out; };
+const lightPts = (r) => {
+  const [x0, y0, x1, y1] = bb(r.poly), pts = [];
+  for (let x = x0 + .3; x < x1; x += .4) for (let y = y0 + .3; y < y1; y += .4) if (inside([x, y], r.poly)) pts.push([x, y]);
+  if (r.area < 22 || pts.length < 4) return [r.center];
+  let c = [pts[0], pts[pts.length - 1]];
+  for (let it = 0; it < 8; it++) { const g = [[], []]; for (const p of pts) g[Math.hypot(p[0] - c[0][0], p[1] - c[0][1]) < Math.hypot(p[0] - c[1][0], p[1] - c[1][1]) ? 0 : 1].push(p); c = g.map((s, k) => s.length ? [s.reduce((a, p) => a + p[0], 0) / s.length, s.reduce((a, p) => a + p[1], 0) / s.length] : c[k]); }
+  return c;
+};
+const doorsOf = (r) => openings.filter((o) => o.type !== 'window' && o.rooms.includes(r));
+const winsOf = (r) => openings.filter((o) => (o.type === 'window' || (o.type === 'sliding' && o.rooms.some((x) => x.type === 'balcony'))) && o.rooms.includes(r));
+const LIGHT = 0xffc58a, CEIL = H - .02;
+// 窗帘：一米宽的褶皱面，开合时沿轨道缩放
+const pleat = (() => { const g = new THREE.PlaneGeometry(1, 2.45, 48, 1), a = g.attributes.position; for (let i = 0; i < a.count; i++) a.setZ(i, Math.sin(a.getX(i) * Math.PI * 22) * .035); g.computeVertexNormals(); return g; })();
+const curtainMat = new THREE.MeshStandardMaterial({ color: 0xd8cbb6, roughness: .95, side: THREE.DoubleSide });
+for (const r of rooms) {
+  lightPts(r).forEach((p, k) => {
+    const d = addDev(r, 'light', r.type === 'balcony' ? '阳台灯' : (k ? '辅灯' : '主灯'), p, CEIL, '吊顶内预留灯位与接线', { ctl: true, where: '吊顶', model: 'D_light', dy: -.05, hit: .32 });
+    d.fx.diff = matsOf(d, 'Light diffuser'); d.fx.diff.forEach((m) => m.emissive.setHex(LIGHT));
+    const L = new THREE.PointLight(LIGHT, 0, r.area > 12 ? 7 : 5, 2); L.position.copy(V(...p, r.type === 'dining' ? 1.75 : 2.35)); scene.add(L); d.fx.L = L; if (r.type === 'dining') d.fx.k = .45;
+    if (r.type === 'dining') { // 餐桌上方的吊灯
+      const G = new THREE.Group(), gl = new THREE.MeshStandardMaterial({ color: 0xfff1dc, emissive: LIGHT, emissiveIntensity: 0, name: 'Light diffuser' });
+      const [x0, y0, x1, y1] = bb(r.poly), al = x1 - x0 > y1 - y0 ? [1, 0] : [0, 1];
+      for (const q of [-.5, 0, .5]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(.004, .004, 1.05, 6), mat(0x2b2d33)); c.position.set(al[0] * q, -.52, al[1] * q); const b = new THREE.Mesh(new THREE.SphereGeometry(.11, 32, 20), gl); b.position.set(al[0] * q, -1.12, al[1] * q); G.add(c, b); }
+      G.position.copy(V(...r.center, CEIL)); scene.add(G); d.fx.diff.push(gl);
+    }
+  });
+  for (const o of doorsOf(r)) {
+    const dir = sideDir(o, r), Lw = Math.hypot(o.w.x2 - o.w.x1, o.w.y2 - o.w.y1), s = o.b + .25 < Lw ? o.b + .25 : o.a - .25, off = o.w.thick / 2;
+    const p = [o.w.x1 + o.u[0] * s + dir[0] * off, o.w.y1 + o.u[1] * s + dir[1] * off];
+    const d = addDev(r, 'switch', o.type === 'entry' ? '入户总开关' : '智能开关', p, 1.3, '86 盒预留零线（零火线开关）', { where: '门边 · 距地 1.3 m', model: 'D_switch', face: dir, hit: .14 });
+    d.fx.led = matsOf(d, 'Status LED');
+  }
+  if (['living', 'bedroom', 'dining', 'office'].includes(r.type)) for (const o of winsOf(r)) {
+    const dir = sideDir(o, r), off = o.w.thick / 2 + .1, w = o.b - o.a + .3, base = [o.c[0] + dir[0] * off, o.c[1] + dir[1] * off];
+    const d = addDev(r, 'curtain', o.type === 'window' ? '电动窗帘' : '电动窗帘（阳台门）', base, 1.4, '窗帘盒内预留插座', { ctl: true, where: '窗顶', face: dir, hit: .5 });
+    const track = new THREE.Mesh(new THREE.BoxGeometry(w + .1, .03, .05), mat(0x2b2d33)); track.position.copy(V(...base, 2.62)); track.rotation.y = -Math.atan2(o.u[1], o.u[0]); scene.add(track);
+    inst('D_motor', [base[0] + o.u[0] * (w / 2 - .1), base[1] + o.u[1] * (w / 2 - .1)], 2.66, [o.u[1], -o.u[0]]);
+    const panels = [-1, 1].map((sd) => { const m = new THREE.Mesh(pleat, curtainMat); m.rotation.y = yaw(dir); m.castShadow = true; scene.add(m); return { m, sd }; });
+    d.fx = { panels, base, u: o.u, w, cur: 0 };
+  }
+  if (['living', 'bedroom'].includes(r.type)) {
+    const ex = [tvSpot[r.id]?.e, r.bedEdge].filter(Boolean).map(ek);
+    const ivs = edges(r).filter((e) => !ex.includes(ek(e))).flatMap((e) => free(r, e, 'tall')).filter((iv) => iv.len > 1.1).sort((a, b) => b.len - a.len);
+    if (ivs[0]) { const iv = ivs[0], s = (iv.s0 + iv.s1) / 2, p = ptOn(iv.e, s, iv.e.t);
+      const d = addDev(r, 'ac', '空调', p, 2.35, '16A 插座 + 冷凝水管孔', { ctl: true, where: wallName(iv.e.n) + ' · 距地 2.3 m', model: 'D_ac', face: iv.e.n, dy: 0, hit: .4 });
+      d.fx.disp = matsOf(d, 'AC display'); d.fx.disp.forEach((m) => m.emissive.setHex(0x7fe6ff));
+      // 气流：从出风口向外下弯的一片流线
+      const ag = new THREE.PlaneGeometry(.8, 1, 8, 24), ap2 = ag.attributes.position;
+      for (let i = 0; i < ap2.count; i++) { const q = .5 - ap2.getY(i), sp = 1 + q * .5; ap2.setXYZ(i, ap2.getX(i) * sp, -.14 - 1.05 * q * q, .2 + q * 1.5); }
+      const air = new THREE.Mesh(ag, new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uOp: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+        vertexShader: 'varying vec2 vUv; varying float vD; void main(){ vUv=uv; vec4 m=modelViewMatrix*vec4(position,1.); vD=-m.z; gl_Position=projectionMatrix*m; }',
+        fragmentShader: `uniform float uT,uOp; varying vec2 vUv; varying float vD; float h(float n){ return fract(sin(n*91.7)*4375.5); }
+          void main(){ float n=44.,c=floor(vUv.x*n),x=abs(fract(vUv.x*n)-.5)*2.; float q=1.-vUv.y; float s=fract(q*.9-uT*(.35+.3*h(c))+h(c+3.));
+            float a=smoothstep(.8,2.4,vD)*smoothstep(.3,0.,x)*smoothstep(0.,.5,s)*smoothstep(1.,.75,s)*smoothstep(0.,.08,q)*smoothstep(1.,.45,q)*smoothstep(0.,.1,vUv.x)*smoothstep(1.,.9,vUv.x);
+            gl_FragColor=vec4(.5,.85,1.,a*uOp*.55); }` }));
+      air.position.copy(V(...p, 2.35)); air.rotation.y = yaw(iv.e.n); scene.add(air); d.fx.air = air;
+    }
+  }
+  if (tvSpot[r.id]) {
+    const tv = tvSpot[r.id], n = tv.e.n, p = ptOn(tv.e, tv.s, tv.e.t);
+    { const hw = r.panelHalf + .02, sd = addDev(r, 'light', '电视墙灯带', ptOn(tv.e, tv.s + hw, tv.e.t + .02), 2.2, '木饰面后预留灯带电源', { ctl: true, where: '木饰面两侧', face: n, hit: .2 });
+      const lm = new THREE.MeshStandardMaterial({ color: 0xffe6c8, emissive: LIGHT, emissiveIntensity: 0 }), glowT = (() => { const c = document.createElement('canvas'); c.width = 128; c.height = 8; const g = c.getContext('2d'), q = g.createLinearGradient(0, 0, 128, 0); q.addColorStop(0, 'rgba(255,190,125,.75)'); q.addColorStop(.35, 'rgba(255,180,115,.22)'); q.addColorStop(1, 'rgba(255,180,115,0)'); g.fillStyle = q; g.fillRect(0, 0, 128, 8); return new THREE.CanvasTexture(c); })();
+      sd.fx.glow = new THREE.MeshBasicMaterial({ map: glowT, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      for (const q of [-1, 1]) { onWall(new THREE.Mesh(new THREE.BoxGeometry(.014, H - .09, .014), lm), tv.e, tv.s + q * hw, tv.e.t + .01, H / 2 + .035); const gp = onWall(new THREE.Mesh(new THREE.PlaneGeometry(.55, H - .09), sd.fx.glow), tv.e, tv.s + q * (hw + .28), tv.e.t + .006, H / 2 + .035); const t = V(...tv.e.u).sub(V(0, 0)), rx = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), gp.rotation.y); if (t.dot(rx) * q < 0) gp.scale.x = -1; }
+      sd.fx.diff = [lm]; const L = new THREE.PointLight(LIGHT, 0, 3, 2); L.position.copy(V(...ptOn(tv.e, tv.s, tv.e.t + .5), 2.3)); scene.add(L); sd.fx.L = L; sd.fx.k = .12; }
+    { const p = [-4.95 + CX, -.12 + CY], la = addDev(r, 'lamp', '落地灯', p, 1.5, '沙发区预留五孔插座', { ctl: true, where: '休闲椅旁', face: n, hit: .24 }); la.fx.sh = [];
+      const bk = mat(0x1a1a1c, { roughness: .4, metalness: .5 }), sh = new THREE.MeshStandardMaterial({ color: 0xe8dcc6, emissive: LIGHT, emissiveIntensity: 0, side: THREE.DoubleSide }), G = new THREE.Group(); G.position.copy(V(...p));
+      for (const [geo, m, y] of [[new THREE.CylinderGeometry(.14, .14, .024, 48), bk, .012], [new THREE.CylinderGeometry(.009, .009, 1.46, 12), bk, .74], [new THREE.CylinderGeometry(.165, .2, .27, 64, 1, true), sh, 1.5]]) { const q = new THREE.Mesh(geo, m); q.position.y = y; q.castShadow = m === bk; G.add(q); }
+      scene.add(G); la.fx.sh = [sh]; obst.push([p[0] - .15, p[1] - .15, p[0] + .15, p[1] + .15]); const L = new THREE.PointLight(LIGHT, 0, 4, 2); L.position.copy(V(p[0], p[1], 1.55)); scene.add(L); la.fx.L = L; }
+    const d = addDev(r, 'tv', '电视', p, 1.15, '电视墙预埋网线、穿线管和插座', { ctl: true, where: wallName(n) + ' · 距地 1.2 m', model: 'D_tv', face: n, hit: .6 }); d.model.scale.setScalar(1.18);
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 584; const st = new THREE.CanvasTexture(c); st.colorSpace = THREE.SRGBColorSpace; st.anisotropy = 8; d.fx.paint = () => { paintTV(c); st.needsUpdate = true; };
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.416, .802), new THREE.MeshBasicMaterial({ map: st, transparent: true, opacity: 0 }));
+    scr.position.copy(V(...ptOn(tv.e, tv.s, tv.e.t + .063), 1.15)); scr.rotation.y = yaw(n); scene.add(scr);
+    const TL = new THREE.PointLight(0x8fb3ff, 0, 3.5, 2); TL.position.copy(V(...ptOn(tv.e, tv.s, tv.e.t + 1.4), .9)); scene.add(TL); d.fx.scr = scr; d.fx.TL = TL;
+    if (r.coffee) { const w = addDev(r, 'weather', '全息天气', r.coffee, .45, '概念演示', { ctl: true, concept: true, where: '茶几上', face: n, dy: .35, hit: .38 }); w.fx.build = true; }
+    const sp = addDev(r, 'speaker', '智能音箱', ptOn(tv.e, tv.s + .78, tv.e.t + .22), .48, '电视柜旁预留插座', { ctl: true, where: '电视柜上', model: 'D_speaker', face: n, dy: .1, hit: .16 });
+    sp.fx.ring = matsOf(sp, 'Speaker ring'); sp.fx.ring.forEach((m) => m.emissive.setHex(0x7fe6ff));
+    const ap = lightPts(r).slice(-1)[0]; addDev(r, 'ap', '吸顶 Wi-Fi AP', [ap[0] + .7, ap[1] + .7], CEIL, '吊顶预留网线（POE）', { where: '吊顶', model: 'D_ap', dy: -.03 });
+    const cam = addDev(r, 'camera', '室内摄像头', ptOn(tv.e, Math.max(.35, tv.s - 1.6), tv.e.t), 2.45, '墙角高位预留插座', { ctl: true, where: wallName(n) + ' · 高位', model: 'D_camera', face: n, hit: .16 });
+    cam.fx.led = matsOf(cam, 'Status LED');
+  }
+  if (r.type !== 'balcony') { const [x0, y0] = bb(r.poly); const c = r.poly.slice().sort((a, b) => Math.hypot(a[0] - x0, a[1] - y0) - Math.hypot(b[0] - x0, b[1] - y0))[0]; const p = [c[0] + (r.center[0] - c[0]) * .12, c[1] + (r.center[1] - c[1]) * .12]; if (inside(p, r.poly)) addDev(r, 'motion', '人体传感器', p, CEIL, '无需布线（电池）', { where: '吊顶墙角', model: 'D_motion', hit: .14 }); }
+  for (const ns of r.lamps || []) {
+    const d = addDev(r, 'lamp', '床头灯', ns.c, .5, '床头预留五孔插座', { ctl: true, where: '床头柜上', face: ns.e.n, dy: .22, hit: .22 }); d.fx.sh = [];
+    ns.o3.traverse((m) => { if (m.isMesh && m.material.name === 'Lamp shade') { m.material.emissive.setHex(LIGHT); d.fx.sh.push(m.material); } });
+    const L = new THREE.PointLight(LIGHT, 0, 3, 2); L.position.copy(V(ns.c[0] + ns.e.n[0] * .15, ns.c[1] + ns.e.n[1] * .15, .95)); scene.add(L); d.fx.L = L;
+  }
+  if (r.type === 'bathroom') { const ht = addDev(r, 'heater', '智能浴霸', [r.center[0] + .3, r.center[1]], CEIL, '吊顶预留专用回路', { ctl: true, where: '吊顶', model: 'D_heater', hit: .25 }); ht.fx.lamp = matsOf(ht, 'Heater lamp'); ht.fx.lamp.forEach((m) => m.emissive.setHex(0xff9a5a));
+    addDev(r, 'leak', '水浸传感器', [r.center[0] - .3, r.center[1] + .3], 0, '无需布线（电池）', { where: '地面', model: 'D_leak', hit: .14 }); }
+  if (r.type === 'kitchen') { addDev(r, 'gas', '燃气报警器', [r.center[0], r.center[1] - .5], CEIL, '燃气表附近预留插座', { where: '吊顶', model: 'D_gas', hit: .16 }); addDev(r, 'leak', '水浸传感器', [r.center[0] + .5, r.center[1] + .4], 0, '无需布线（电池）', { where: '水槽下', model: 'D_leak', hit: .14 }); }
+  if (r.type === 'balcony') { const rk = addDev(r, 'rack', '智能晾衣架', r.center, CEIL, '吊顶预留插座', { ctl: true, where: '吊顶', model: 'D_rack', dy: -.4, hit: .5 }); rk.fx.light = matsOf(rk, 'Light diffuser'); rk.fx.light.forEach((m) => m.emissive.setHex(LIGHT)); }
+}
+const entry = openings.find((o) => o.type === 'entry');
+if (entry) {
+  const r = entry.rooms[0], dir = sideDir(entry, r), at = (s, d) => [entry.w.x1 + entry.u[0] * s + dir[0] * d, entry.w.y1 + entry.u[1] * s + dir[1] * d];
+  const lk = addDev(r, 'lock', '智能门锁', at(entry.b - .12, .03), 1.05, '确认门厚和锁体开孔', { ctl: true, where: '入户门', model: 'D_lock', face: dir, hit: .2 }); lk.fx.pad = matsOf(lk, 'Lock pad');
+  addDev(r, 'sensor', '门窗传感器', at(entry.b - .05, .03), 2.0, '无需布线（电池）', { where: '入户门框', model: 'D_doorsensor', face: dir, hit: .12 });
+  const pn = addDev(r, 'panel', '中控屏', at(Math.max(.2, entry.a - .45), entry.w.thick / 2), 1.45, '86 盒预留零线 + 网线', { ctl: true, where: '入户门旁 · 距地 1.45 m', model: 'D_panel', face: dir, hit: .16 }); pn.fx.scr = matsOf(pn, 'Panel screen'); pn.fx.scr.forEach((m) => m.emissive.setHex(0x7fe6ff));
+  addDev(r, 'box', '弱电箱', at(Math.max(.2, entry.a - .45), entry.w.thick / 2), .4, '各房间网线汇总到此', { where: '入户门旁 · 低位', model: 'D_box', face: dir, hit: .2 });
+}
+
+// ---------- 全息影像 ----------
+const HOLO_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }`;
+const HOLO_FS = `uniform sampler2D map; uniform float uT, uOp; varying vec2 vUv;
+void main(){ vec4 t = texture2D(map, vUv);
+  float scan = .9 + .1 * sin(vUv.y * 340. - uT * 7.);
+  float band = smoothstep(.06, 0., abs(fract(vUv.y * .9 - uT * .22) - .5) - .38) * .35;
+  float flick = .93 + .07 * sin(uT * 41.) * sin(uT * 17.3);
+  vec2 e = min(vUv, 1. - vUv); float edge = smoothstep(0., .012, min(e.x, e.y));
+  vec3 tint = vec3(.55, .92, 1.);
+  vec3 col = t.rgb * tint * scan * flick + tint * band * t.a;
+  gl_FragColor = vec4(col, t.a * uOp * edge); }`;
+function holoCanvas() { const c = document.createElement('canvas'); c.width = 640; c.height = 360; return c; }
+function holoFrame(g, W, Hh, title) {
+  g.clearRect(0, 0, W, Hh); g.fillStyle = 'rgba(7,34,54,.66)'; g.fillRect(0, 0, W, Hh);
+  g.strokeStyle = 'rgba(160,235,255,.85)'; g.lineWidth = 3; g.strokeRect(6, 6, W - 12, Hh - 12);
+  g.fillStyle = 'rgba(160,235,255,.9)'; [[6, 6], [W - 30, 6], [6, Hh - 10], [W - 30, Hh - 10]].forEach(([x, y]) => g.fillRect(x, y, 24, 4));
+  g.fillStyle = '#e8fbff'; g.font = '500 26px "Noto Sans SC",sans-serif'; g.fillText(title, 32, 52);
+}
+const big = (g, s, x, y, sz = 96) => { g.font = `600 ${sz}px "Inter Tight",sans-serif`; g.fillStyle = '#ffffff'; g.fillText(s, x, y); };
+const small = (g, s, x, y, sz = 26) => { g.font = `400 ${sz}px "Noto Sans SC",sans-serif`; g.fillStyle = 'rgba(220,248,255,.85)'; g.fillText(s, x, y); };
+const WX = [null, { n: '晴', t: 24, s: '空气优 AQI 32' }, { n: '多云', t: 21, s: '东南风 2 级' }, { n: '小雨', t: 17, s: '出门带伞' }, { n: '小雪', t: -1, s: '地暖已预热' }];
+let wx = 1;
+function paintTV(c) {
+  const g = c.getContext('2d'), w = WX[wx || 1], W = c.width, Hh = c.height, pal = { 1: ['#f0a35e', '#3b5f93'], 2: ['#8fa3b8', '#33455f'], 3: ['#4a6076', '#17222f'], 4: ['#c3d2e2', '#4f6784'] }[wx || 1];
+  const s0 = g.createLinearGradient(0, 0, 0, Hh); s0.addColorStop(0, pal[1]); s0.addColorStop(1, pal[0]); g.fillStyle = s0; g.fillRect(0, 0, W, Hh);
+  [[.62, '#2c3e58'], [.74, '#1c2a3f'], [.86, '#101a29']].forEach(([y, col], k) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, Hh); for (let x = 0; x <= W; x += 16) g.lineTo(x, Hh * (y + .07 * Math.sin(x * .006 * (k + 1) + k * 2) + .03 * Math.sin(x * .021 + k))); g.lineTo(W, Hh); g.fill(); });
+  if (wx <= 1) { g.fillStyle = '#ffe2b0'; g.beginPath(); g.arc(W * .74, Hh * .42, 58, 0, 7); g.fill(); }
+  if (wx === 3) { g.strokeStyle = 'rgba(210,230,255,.45)'; g.lineWidth = 2; for (let i = 0; i < 120; i++) { const x = (i * 97) % W, y = (i * 53) % Hh; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 8, y + 34); g.stroke(); } }
+  if (wx === 4) { g.fillStyle = 'rgba(255,255,255,.9)'; for (let i = 0; i < 130; i++) { g.beginPath(); g.arc((i * 97) % W, (i * 53) % Hh, 2 + i % 4, 0, 7); g.fill(); } }
+  g.fillStyle = '#fff'; g.font = '600 150px "Inter Tight",sans-serif'; g.fillText(w.t + '°', 64, 210); g.font = '500 46px "Noto Sans SC",sans-serif'; g.fillText(`${w.n} · ${w.s}`, 70, 286);
+}
+const FN = { F_lounge: ['休闲椅', '椅后留一个五孔插座，接落地灯'], F_sofa: ['沙发', '两侧各留一个五孔插座，接落地灯和充电'], F_coffee: ['茶几', '正下方可留地插'], F_tvstand: ['电视柜', '柜后留 4 个五孔 + 网线，藏在柜体里'], F_dtable: ['餐桌', '桌下留地插，吃火锅不拖线'], F_chair: ['餐椅', '椅背后至少留 75 cm 过人'], F_bed: ['床', '床头两侧各留五孔 + USB，双控开关'], F_ns: ['床头柜', '插座离地 70 cm，高过柜面'], F_wardrobe: ['衣柜', '柜内灯带提前留电源线'], F_counter: ['橱柜', '台面上方 1.1 m 留 3–5 个插座'], F_vanity: ['洗手台', '镜柜内留插座，镜前灯留线'], F_toilet: ['马桶', '侧边离地 40 cm 留防水插座'], F_plant: ['绿植', '挑光线好的窗边放'] };
+const DRAW = {
+  furn: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.name); big(g, d.sz.map((v) => Math.round(v * 100)).join(' × '), 32, 158, 66); small(g, '宽 × 深 × 高，cm', 34, 202, 24); g.fillStyle = 'rgba(160,235,255,.5)'; g.fillRect(34, 232, W - 68, 2); const t = d.tipTxt; small(g, t.slice(0, 21), 34, 282, 26); if (t.length > 21) small(g, t.slice(21), 34, 320, 26); },
+  lamp: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · ' + d.name); big(g, d.val ? '亮' : '关', 32, 180, 90); small(g, '2700K · 睡前 30 分钟渐暗', 36, 240); },
+  tv: (g, W, Hh) => { const w = WX[wx || 1]; holoFrame(g, W, Hh, '今天 · ' + w.n); big(g, w.t + '°', 32, 170, 120); small(g, w.s, 36, 216);
+    [-6, -3, 0, -1, -4, -7].forEach((k, i) => { const x = 40 + i * 98, h = 26 + (k + 7) * 10, v = w.t + k; g.fillStyle = 'rgba(160,235,255,.55)'; g.fillRect(x, 336 - h, 54, h); small(g, v + '°', x + 8, 328 - h, 20); }); },
+  ac: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · 空调'); big(g, '24°', 32, 190, 130); small(g, '制冷 · 自动风 · 室内 27°', 36, 240); g.strokeStyle = 'rgba(160,235,255,.9)'; g.lineWidth = 8; g.beginPath(); g.arc(500, 170, 90, Math.PI * .8, Math.PI * (.8 + 1.4 * .62)); g.stroke(); g.lineWidth = 2; g.beginPath(); g.arc(500, 170, 90, 0, 7); g.stroke(); },
+  speaker: (g, W, Hh, d, t) => { holoFrame(g, W, Hh, '正在播放'); small(g, '夜晚的城市 · Lo-fi', 32, 96, 30); for (let i = 0; i < 28; i++) { const h = 30 + 100 * Math.abs(Math.sin(t * 3 + i * .7) * Math.sin(t * 1.7 + i * .31)); g.fillStyle = 'rgba(160,235,255,.75)'; g.fillRect(34 + i * 21, 300 - h, 12, h); } },
+  lock: (g, W, Hh, d) => { holoFrame(g, W, Hh, '入户门锁'); big(g, d.val ? '已上锁' : '未上锁', 32, 180, 84); small(g, '上次开门 18:42 · 指纹 · 家人', 36, 236); small(g, '电量 86%', 36, 284); },
+  camera: (g, W, Hh, d, t) => { holoFrame(g, W, Hh, '客厅摄像头'); g.strokeStyle = 'rgba(160,235,255,.4)'; g.lineWidth = 1; for (let x = 32; x < W - 30; x += 48) { g.beginPath(); g.moveTo(x, 80); g.lineTo(x, 320); g.stroke(); } for (let y = 80; y < 330; y += 48) { g.beginPath(); g.moveTo(32, y); g.lineTo(W - 32, y); g.stroke(); }
+    g.fillStyle = Math.sin(t * 4) > 0 ? '#ff5a3c' : 'rgba(255,90,60,.3)'; g.beginPath(); g.arc(W - 70, 44, 10, 0, 7); g.fill(); small(g, d.val ? 'REC · 布防中' : '待机', W - 230, 54, 22); small(g, '画面无人 · 21:06', 40, 312, 22); },
+  panel: (g, W, Hh) => { holoFrame(g, W, Hh, '中控屏 · 场景'); ['回家', '观影', '睡眠', '离家'].forEach((s, i) => { g.strokeStyle = 'rgba(160,235,255,.85)'; g.lineWidth = 2; g.strokeRect(32 + (i % 2) * 290, 90 + Math.floor(i / 2) * 120, 270, 96); small(g, s, 60 + (i % 2) * 290, 150 + Math.floor(i / 2) * 120, 34); }); },
+  light: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · ' + d.name); big(g, Math.round(d.val * 100) + '%', 32, 190, 110); small(g, '色温 3000K · 暖白', 36, 240); },
+  curtain: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · 电动窗帘'); big(g, d.val ? '合上' : '打开', 32, 180, 90); g.fillStyle = 'rgba(160,235,255,.7)'; g.fillRect(36, 230, (W - 72) * d.val + 4, 16); g.strokeStyle = 'rgba(160,235,255,.9)'; g.strokeRect(36, 230, W - 72, 16); },
+  heater: (g, W, Hh) => { holoFrame(g, W, Hh, '智能浴霸'); big(g, '38°', 32, 190, 110); small(g, '暖风 · 15 分钟后关闭', 36, 240); },
+  rack: (g, W, Hh, d) => { holoFrame(g, W, Hh, '智能晾衣架'); big(g, d.val ? '降下' : '收起', 32, 180, 90); small(g, '风干 · 照明', 36, 236); },
+  motion: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · 人体传感器'); big(g, '无人', 32, 180, 90); small(g, '上次有人 3 分钟前', 36, 236); },
+  leak: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · 水浸传感器'); big(g, '正常', 32, 180, 90); small(g, '地面干燥 · 电池 92%', 36, 236); },
+  gas: (g, W, Hh) => { holoFrame(g, W, Hh, '燃气报警器'); big(g, '0 %LEL', 32, 180, 80); small(g, '正常 · 联动关阀已就绪', 36, 236); },
+  ap: (g, W, Hh) => { holoFrame(g, W, Hh, 'Wi-Fi 6 吸顶 AP'); big(g, '12 台', 32, 180, 90); small(g, '设备在线 · 信号满格', 36, 236); },
+  box: (g, W, Hh) => { holoFrame(g, W, Hh, '弱电箱'); big(g, '6 路', 32, 180, 90); small(g, '网线到客厅、各卧室、AP', 36, 236); },
+  sensor: (g, W, Hh) => { holoFrame(g, W, Hh, '入户门 · 门窗传感器'); big(g, '已关闭', 32, 180, 90); small(g, '今日开门 6 次', 36, 236); },
+  switch: (g, W, Hh, d) => { holoFrame(g, W, Hh, d.room.name + ' · ' + d.name); big(g, '3 路', 32, 180, 90); small(g, '零火线 · 可接灯、灯带、窗帘', 36, 236); },
+};
+const SIZE_H = { tv: 1.15, ac: 1.0, speaker: .8, panel: .7 };
+const beamMat = new THREE.MeshBasicMaterial({ color: 0x7fe6ff, transparent: true, opacity: .035, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+const holos = new Map();
+function showHolo(d, auto) {
+  let h = holos.get(d.id);
+  if (!h) {
+    const c = holoCanvas(), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.ShaderMaterial({ uniforms: { map: { value: t }, uT: { value: 0 }, uOp: { value: 0 } }, vertexShader: HOLO_VS, fragmentShader: HOLO_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide, depthTest: false });
+    const w = SIZE_H[d.kind] || .78, plane = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 9 / 16), m);
+    plane.renderOrder = 10; scene.add(plane);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(w * .22, .012, 1, 24, 1, true), beamMat); beam.renderOrder = 9; scene.add(beam);
+    h = { d, c, t, m, plane, beam, op: 0, on: false }; holos.set(d.id, h);
+  }
+  placeHolo(h); h.on = true; h.until = auto ? performance.now() + 5000 : Infinity; redraw(h, 0);
+}
+// 全屋视角：浮在设备前上方；屋里：浮到人和设备之间，保证看得清、不被柜子挡住
+function placeHolo(h) {
+  const d = h.d, f = d.face, p = h.plane.position, w = SIZE_H[d.kind] || .78; let sc = 1;
+  if (insideRoom && d.kind !== 'tv') {
+    const eye = camera.position, v = d.center.clone().sub(eye), hd = Math.hypot(v.x, v.z) || .01, L = THREE.MathUtils.clamp(hd * .62, Math.min(.9, hd), 2.3);
+    p.set(eye.x + v.x / hd * L, 0, eye.z + v.z / hd * L); const slope = THREE.MathUtils.clamp(v.y / hd, -.45, .3);
+    p.y = eye.y + slope * L + (d.center.y > 1.9 ? -.14 : .2) * L; sc = THREE.MathUtils.clamp(L * .5 / w, .45, 1.25); if (innerWidth < innerHeight) sc *= .72;
+  } else p.copy(d.center).add(new THREE.Vector3(f[0] * (d.kind === 'tv' ? .3 : .5), d.kind === 'tv' ? .78 : d.h > 2 ? -.75 : d.h < .3 ? .9 : .55, f[1] * (d.kind === 'tv' ? .3 : .5)));
+  h.sc = sc; const dist = Math.max(.05, p.distanceTo(d.center)); h.beam.position.copy(d.center).lerp(p, .5); h.beam.rotation.set(0, 0, 0); h.beam.lookAt(p); h.beam.rotateX(Math.PI / 2); h.beam.scale.set(sc, dist, sc);
+}
+function hideHolo(d) { const h = holos.get(d.id); if (h) h.on = false; }
+function redraw(h, t) { DRAW[h.d.kind]?.(h.c.getContext('2d'), h.c.width, h.c.height, h.d, t); h.t.needsUpdate = true; }
+
+// 茶几上的立体全息：这套房子的小模型 + 头顶的天气
+const WG = (() => {
+  const d = devs.find((x) => x.kind === 'weather'); if (!d) return null;
+  const G = new THREE.Group(); G.position.copy(V(d.p[0], d.p[1], .47)); scene.add(G);
+  const add = (o) => new THREE[o.line ? 'LineBasicMaterial' : 'MeshBasicMaterial']({ color: o.c ?? 0x7fe6ff, transparent: true, opacity: o.o, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  const K = .052, home = new THREE.Group(); home.position.y = .1; G.add(home);
+  const fill = add({ o: .07 }), line = add({ o: .75, line: 1 });
+  for (const w of M.walls) { if (w.kind === 'virtual') continue; const L = Math.hypot(w.x2 - w.x1, w.y2 - w.y1), hh = w.kind === 'railing' ? 1 : H, g = new THREE.BoxGeometry(L * K, hh * K, .12 * K); const pos = [((w.x1 + w.x2) / 2 - CX) * K, hh * K / 2, ((w.y1 + w.y2) / 2 - CY) * K], ry = -Math.atan2(w.y2 - w.y1, w.x2 - w.x1);
+    for (const m of [new THREE.Mesh(g, fill), new THREE.LineSegments(new THREE.EdgesGeometry(g), line)]) { m.position.set(...pos); m.rotation.y = ry; home.add(m); } }
+  const ring = new THREE.Mesh(new THREE.RingGeometry(.4, .412, 96), add({ o: .8 })), ring2 = new THREE.Mesh(new THREE.RingGeometry(.44, .444, 96, 1, 0, 5), add({ o: .5 })); for (const r of [ring, ring2]) { r.rotation.x = -Math.PI / 2; r.position.y = .05; G.add(r); }
+  const cone = new THREE.Mesh(new THREE.CylinderGeometry(.4, .06, .1, 48, 1, true), add({ o: .05 })); G.add(cone);
+  const sun = new THREE.Group(); sun.position.set(.14, .56, 0); G.add(sun);
+  sun.add(new THREE.Mesh(new THREE.IcosahedronGeometry(.075, 2), add({ o: .85, c: 0xffc98a })), new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(.1, 1)), add({ o: .5, c: 0xffdca8, line: 1 })));
+  const pts = (n, f, size, c) => { const a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set(f(i), i * 3); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); return new THREE.Points(g, new THREE.PointsMaterial({ size, color: c, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false })); };
+  const blobs = [[-.14, 0, 0, .085], [-.04, .035, .01, .11], [.07, .01, -.02, .09], [.15, -.01, .02, .065], [-.02, -.01, .08, .08]];
+  const cloud = pts(2600, () => { const b = blobs[rnd() * 5 | 0], u = rnd() * 2 - 1, t = rnd() * 6.283, q = Math.sqrt(1 - u * u), r = b[3] * (.82 + rnd() * .18); return [b[0] + r * q * Math.cos(t), b[1] + r * u * (u < 0 ? .45 : .85), b[2] + r * q * Math.sin(t)]; }, .0065, 0x9fdcff); cloud.position.set(-.03, .53, .02); G.add(cloud);
+  const rs = Array.from({ length: 150 }, () => [rnd() * .5 - .28, rnd(), rnd() * .34 - .15]);
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(900), 3)); const rain = new THREE.LineSegments(rg, add({ o: .8, line: 1 })); rain.frustumCulled = false; G.add(rain);
+  const snow = pts(150, (i) => rs[i], .012, 0xffffff); snow.frustumCulled = false; G.add(snow);
+  let op = 0;
+  return { d, G, tick(T, dt) {
+    op = THREE.MathUtils.lerp(op, d.val ? 1 : 0, 1 - Math.exp(-dt * 6)); G.visible = op > .01; if (!G.visible) return; G.scale.set(op, Math.max(.01, op * op), op);
+    home.rotation.y = T * .18; ring2.rotation.z = T * .6; sun.rotation.y = T * .5; sun.visible = wx <= 2; sun.position.x = wx === 2 ? .17 : .02; cloud.visible = wx >= 2; cloud.position.x = -.03 + .015 * Math.sin(T * .6); rain.visible = wx === 3; snow.visible = wx === 4;
+    if (wx === 3) { const a = rg.attributes.position; rs.forEach((q, i) => { const y = .5 - ((q[1] + T * 1.5) % 1) * .4; a.setXYZ(i * 2, q[0], y, q[2]); a.setXYZ(i * 2 + 1, q[0], y - .03, q[2]); }); a.needsUpdate = true; }
+    if (wx === 4) { const a = snow.geometry.attributes.position; rs.forEach((q, i) => a.setXYZ(i, q[0] + .02 * Math.sin(T * 1.3 + i), .5 - ((q[1] + T * .16) % 1) * .4, q[2])); a.needsUpdate = true; }
+  } };
+})();
+// 窗外的雨雪：跟着天气走，只落在房子外面
+const OUT = (() => {
+  const N = 1400, P = []; while (P.length < N) { const x = bx0 - 5 + rnd() * (bx1 - bx0 + 10), y = by0 - 5 + rnd() * (by1 - by0 + 10); if (!rooms.some((r) => r.type !== 'balcony' && inside([x, y], r.poly)) && !solidWalls.some((w) => segDist([x, y], [w.x1, w.y1], [w.x2, w.y2]) < .4)) P.push([x - CX, rnd() * 7, y - CY]); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3)); const rain = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xc4dcff, transparent: true, opacity: .6 }));
+  const g2 = new THREE.BufferGeometry(); g2.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)); const snow = new THREE.Points(g2, new THREE.PointsMaterial({ color: 0xffffff, size: .045, transparent: true, opacity: .85 }));
+  for (const o of [rain, snow]) { o.frustumCulled = false; scene.add(o); }
+  const run = (T) => { rain.visible = wx === 3; snow.visible = wx === 4; const a = (wx === 3 ? g : g2).attributes.position;
+    if (wx === 3) { P.forEach((p, i) => { const y = 5 - ((p[1] + T * 8) % 7); a.setXYZ(i * 2, p[0], y, p[2]); a.setXYZ(i * 2 + 1, p[0] + .01, y - .22, p[2]); }); a.needsUpdate = true; }
+    if (wx === 4) { P.forEach((p, i) => a.setXYZ(i, p[0] + .25 * Math.sin(T * .7 + i), 5 - ((p[1] + T * .7) % 7), p[2])); a.needsUpdate = true; } };
+  return { run, objs: [rain, snow] };
+})();
+function setWx(v) { wx = v; const d = WG?.d; if (d) d.val = v ? 1 : 0; devs.forEach((t) => { if (t.kind === 'tv') { t.fx.paint(); const h = holos.get(t.id); if (h) redraw(h, 0); } }); }
+const GONE = new Set();
+// 客厅实时画面用和照片级同一套家具（减面版 living.glb），走动和站定切换时对得上
+{
+  const r = rooms.find((q) => q.type === 'living'), at = (f) => roomAt([(f.b.min.x + f.b.max.x) / 2 + CX, (f.b.min.z + f.b.max.z) / 2 + CY]), face = r.rug ? furn.find((f) => f.name === 'F_sofa')?.face || [-1, 0] : [-1, 0];
+  for (let i = furn.length - 1; i >= 0; i--) { const f = furn[i], q = at(f); if ((q === r && ['F_sofa', 'F_coffee', 'F_tvstand', 'F_plant'].includes(f.name)) || (q?.type === 'balcony' && f.name === 'F_plant')) { f.o.visible = false; GONE.add(f.o); furn.splice(i, 1); } }
+  if (r.rug) { r.rug.visible = false; GONE.add(r.rug); }
+  for (const o of [...GL.scene.children]) {
+    o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); scene.add(o); o.updateMatrixWorld(true);
+    const name = { L_sofa: 'F_sofa', L_coffee: 'F_coffee', L_tvstand: 'F_tvstand', L_lounge: 'F_lounge' }[o.name]; if (!name) continue;
+    const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()), f = { name, o, b, face: name === 'F_tvstand' ? face.map((v) => -v) : face, sz: [z.z, z.x, z.y] }; o.userData.furn = f; furn.push(f);
+    if (name === 'F_lounge') { f.sz = [.86, 1.0, .99]; obst.push([b.min.x + CX, b.min.z + CY, b.max.x + CX, b.max.z + CY]); }
+  }
+  ['art1', 'art2'].forEach((k, i) => { const t = new THREE.TextureLoader().load('photo/' + k + '.jpg'); t.colorSpace = THREE.SRGBColorSpace; const z = [1.46, 2.28][i], fr = new THREE.Mesh(new THREE.BoxGeometry(.026, .82, .62), mat(0x8a6a48, { roughness: .5 })), p = new THREE.Mesh(new THREE.PlaneGeometry(.58, .78), mat(0xffffff, { map: t, roughness: .85 })); fr.position.set(-.428, 1.5, z); p.position.set(-.4425, 1.5, z); p.rotation.y = -Math.PI / 2; scene.add(fr, p); });
+}
+// 家具：点一下，量出真实尺寸，并给出这里该留什么
+const boxLine = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x7fe6ff, transparent: true, opacity: 0, depthTest: false })); boxLine.renderOrder = 8; scene.add(boxLine); let boxTo = 0;
+function showFurn(f) {
+  for (const h of holos.values()) h.on = false;
+  const [name, tipTxt] = FN[f.name]; const c = f.b.getCenter(new THREE.Vector3());
+  const d = f.dev ??= { id: 'f' + furn.indexOf(f), kind: 'furn', name, tipTxt, sz: f.sz, h: 1, face: f.face, center: new THREE.Vector3(c.x, f.b.max.y, c.z) };
+  const s3 = f.b.getSize(new THREE.Vector3()); boxLine.geometry.dispose(); boxLine.geometry = new THREE.EdgesGeometry(new THREE.BoxGeometry(s3.x, s3.y, s3.z)); boxLine.position.copy(c);
+  boxTo = performance.now() + 6000; showHolo(d, true); holos.get(d.id).until = boxTo;
+}
+
+// ---------- 声音（现场合成，不用音频文件） ----------
+let AC = null, sndOn = true;
+function snd(kind) {
+  if (!sndOn) return; try { AC ??= new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch { return; }
+  const t = AC.currentTime, out = AC.createGain(); out.gain.value = .5; out.connect(AC.destination);
+  const tone = (f, at, len, g, type = 'sine', f2) => { const o = AC.createOscillator(), e = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f, t + at); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + at + len); e.gain.setValueAtTime(.0001, t + at); e.gain.exponentialRampToValueAtTime(g, t + at + .008); e.gain.exponentialRampToValueAtTime(.0001, t + at + len); o.connect(e).connect(out); o.start(t + at); o.stop(t + at + len + .02); };
+  const noise = (len, g, f) => { const b = AC.createBuffer(1, AC.sampleRate * len, AC.sampleRate), a = b.getChannelData(0); for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1; const n = AC.createBufferSource(), q = AC.createBiquadFilter(), e = AC.createGain(); n.buffer = b; q.type = 'bandpass'; q.frequency.value = f; q.Q.value = .7; e.gain.setValueAtTime(.0001, t); e.gain.linearRampToValueAtTime(g, t + len * .3); e.gain.linearRampToValueAtTime(.0001, t + len); n.connect(q).connect(e).connect(out); n.start(t); };
+  if (kind === 'on') { tone(1900, 0, .03, .18, 'triangle', 900); tone(660, .02, .35, .09); tone(990, .07, .45, .06); }
+  if (kind === 'off') { tone(1500, 0, .03, .16, 'triangle', 700); tone(520, .02, .25, .07, 'sine', 390); }
+  if (kind === 'holo') { tone(420, 0, .5, .06, 'sine', 1300); tone(1320, .12, .6, .035); noise(.4, .03, 3800); }
+  if (kind === 'curtain') noise(1.1, .09, 900);
+  if (kind === 'air') noise(1.6, .06, 500);
+  if (kind === 'lock') { tone(240, 0, .06, .25, 'square', 120); tone(180, .13, .07, .22, 'square', 90); tone(880, .24, .3, .07); }
+  if (kind === 'scene') [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .5, .05));
+  if (kind === 'step') noise(.35, .025, 300);
+}
+
+// ---------- 状态 ----------
+const stateText = (d) => ({ light: d.val ? '开' : '关', curtain: d.val ? '合上' : '打开', ac: d.val ? '制冷 24°' : '关', tv: d.val ? '开' : '关', lock: d.val ? '已上锁' : '未上锁', camera: d.val ? '布防' : '关', speaker: d.val ? '播放中' : '待机', heater: d.val ? '暖风' : '关', rack: d.val ? '降下' : '收起', panel: '在线', lamp: d.val ? '亮' : '关', weather: wx ? WX[wx].n : '关' }[d.kind] || '在线');
+function setDev(d, v) { d.val = v; }
+function toggle(d) {
+  if (d.kind === 'weather') { setWx((wx + 1) % 5); snd(wx ? 'holo' : 'off'); return; }
+  if (d.ctl) { setDev(d, d.val > 0 ? 0 : 1); for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', 'false'); }
+  const showable = !d.ctl || d.val > 0 || d.kind === 'lock' || d.kind === 'curtain' || d.kind === 'panel';
+  for (const h of holos.values()) if (h.d !== d) h.on = false; boxTo = 0;
+  snd({ curtain: 'curtain', lock: 'lock' }[d.kind] || (!d.ctl || d.kind === 'tv' && d.val ? 'holo' : d.val ? 'on' : 'off')); if (d.kind === 'ac' && d.val) snd('air');
+  if (showable) showHolo(d, d.kind !== 'tv'); else hideHolo(d);
+}
+const SC = {
+  home: (d) => ({ light: d.room.type === 'balcony' ? 0 : 1, curtain: 0, ac: d.room.type === 'living' ? 1 : 0, tv: 0, lock: 0, camera: 0, speaker: 0, heater: 0, rack: 0, lamp: 1 }[d.kind]),
+  movie: (d) => ({ light: d.room.type === 'living' ? .22 : d.room.type === 'dining' ? .35 : 0, curtain: d.room.type === 'living' ? 1 : 0, ac: d.room.type === 'living' ? 1 : 0, tv: 1, lock: 1, camera: 0, speaker: 1, heater: 0, rack: 0, lamp: 0 }[d.kind]),
+  sleep: (d) => ({ light: d.room.type === 'bathroom' ? .12 : 0, curtain: 1, ac: d.room.type === 'bedroom' ? 1 : 0, tv: 0, lock: 1, camera: 0, speaker: 0, heater: 0, rack: 0, lamp: 0 }[d.kind]),
+  away: (d) => ({ light: 0, curtain: 1, ac: 0, tv: 0, lock: 1, camera: 1, speaker: 0, heater: 0, rack: 0, lamp: 0 }[d.kind]),
+};
+function runScene(k, quiet) {
+  if (!quiet) snd('scene');
+  for (const d of devs) if (d.ctl) { const v = SC[k](d); if (v !== undefined) setDev(d, v); }
+  for (const h of holos.values()) h.on = false; boxTo = 0;
+  if (k === 'home' && !wx) setWx(1); if (k === 'away' || k === 'sleep') { if (WG) WG.d.val = 0; } else if (WG) WG.d.val = wx ? 1 : 0;
+  if (k === 'movie') devs.filter((d) => d.kind === 'tv').forEach((d) => showHolo(d));
+  if (k === 'away') devs.filter((d) => d.kind === 'camera' || d.kind === 'lock').forEach((d) => showHolo(d, true));
+  for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', b.dataset.s === k);
+}
+
+// ---------- 点击和悬停 ----------
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let hover = null, down = null, picked = null;
+const tipEl = $('#tip');
+const spot = new THREE.Mesh(new THREE.RingGeometry(.15, .19, 48), new THREE.MeshBasicMaterial({ color: 0xbff2ff, transparent: true, opacity: .8 })); spot.rotation.x = -Math.PI / 2; spot.visible = false; scene.add(spot);
+function tipRaw(html, x, y) { tipEl.style.left = Math.max(8, Math.min(x + 16, innerWidth - 240)) + 'px'; tipEl.style.top = Math.min(y + 14, innerHeight - 50) + 'px'; tipEl.innerHTML = html; tipEl.style.opacity = 1; }
+function tip(d, x, y) {
+  if (!d) { tipEl.style.opacity = 0; return; }
+  if (x !== undefined) { tipEl.style.left = Math.min(x + 16, innerWidth - 220) + 'px'; tipEl.style.top = (y + 14) + 'px'; }
+  tipEl.innerHTML = `${esc(d.room.name)} · ${esc(d.name)}<small>${esc(d.kind === 'weather' ? stateText(d) + ' · 点一下换天气' : d.ctl ? stateText(d) + ' · 点一下切换' : '点一下看状态')}</small>`; tipEl.style.opacity = 1;
+}
+function pick(e) {
+  const rc = renderer.domElement.getBoundingClientRect(); ptr.set(((e.clientX - rc.left) / rc.width) * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hd = ray.intersectObjects(proxies, false), hf = ray.intersectObjects(floors, false)[0], hw = ray.intersectObjects(walls3, false)[0], hm = ray.intersectObjects(furn.map((f) => f.o), true)[0];
+  const dw = hw ? hw.distance : 1e9, df = hf ? hf.distance : 1e9, dm = hm ? hm.distance : 1e9;
+  // 墙后面的点不到；贴墙设备的感应球会露在墙前
+  const dv = hd.find((x) => x.distance < Math.min(dw + .12, df + .4, dm + .3));
+  let fu = null; if (!dv && hm && dm < dw && dm < df + .01) { let o = hm.object; while (o && !o.userData.furn) o = o.parent; fu = o?.userData.furn; }
+  // 休闲椅是镂空的，点到空隙也算点到椅子
+  if (!dv && !fu && insideRoom) { const f = furn.find((q) => q.name === 'F_lounge'), p = f && ray.ray.intersectBox((f.hit ??= f.b.clone().expandByVector(new THREE.Vector3(-.14, 0, -.14))), new THREE.Vector3()); if (p && p.distanceTo(ray.ray.origin) < Math.min(dw, dm)) fu = f; }
+  const onFloor = hf && (insideRoom ? df < dw && !fu : true);
+  return { dev: dv ? dv.object.userData.dev : null, furn: fu, room: onFloor ? hf.object.userData.room : null, at: onFloor ? [hf.point.x + CX, hf.point.z + CY] : null };
+}
+function glow(d, on) { d.model?.traverse((m) => { if (m.isMesh) { m.material.userData.base ??= m.material.emissive.clone(); m.material.userData.hl = on; } }); }
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  if (tour || e.buttons) { tip(null); spot.visible = false; return; }
+  const { dev, furn: fu, at } = pick(e);
+  if (dev !== hover) { if (hover) glow(hover, false); hover = dev; if (dev) glow(dev, true); }
+  document.body.classList.toggle('hov', !!dev || !!(insideRoom && (fu || at)));
+  if (!dev && fu && insideRoom) { tipRaw(`${esc(FN[fu.name][0])}<small>点一下量尺寸</small>`, e.clientX, e.clientY); } else tip(dev, e.clientX, e.clientY);
+  spot.visible = !!(insideRoom && at && !dev && !fu); if (spot.visible) spot.position.copy(V(at[0], at[1], .012));
+});
+renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; if (tour) stopTour(); if (walk && !walk.dive) walk = null; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const { dev, furn: fu, room, at } = pick(e);
+  if (dev) { toggle(dev); if (e.pointerType === 'mouse') tip(dev, e.clientX, e.clientY); else tip(null); return; }
+  if (insideRoom) { if (fu) { snd('holo'); showFurn(fu); } else if (at) { snd('step'); walkTo(at, openLook(at)); } return; }
+  if (room) { picked = room; $('#walk').hidden = false; $('#walk').textContent = `走进${room.name}`; $('#hintTxt').textContent = `已选中${room.name}`; focusRoom(room); }
+});
+renderer.domElement.addEventListener('dblclick', (e) => { const { dev, room } = pick(e); if (!dev && room && !insideRoom) enterRoom(room); });
+renderer.domElement.addEventListener('pointerleave', () => { tip(null); spot.visible = false; });
+$('#walk').addEventListener('click', () => picked && enterRoom(picked));
+$('#back').addEventListener('click', () => leaveRoom());
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && insideRoom) leaveRoom(); });
+
+// ---------- 镜头：全屋、聚焦一间、走进去 ----------
+let fly = null, walk = null, tour = null;
+const flyTo = (pos, tgt, ms = 900) => { fly = { t0: performance.now(), ms, from: [camera.position.clone(), controls.target.clone(), camera.fov], to: [pos, tgt, 32] }; };
+function focusRoom(r) {
+  const [x0, y0, x1, y1] = bb(r.poly), s = Math.max(x1 - x0, y1 - y0, 3), t = V((x0 + x1) / 2, (y0 + y1) / 2, .8);
+  const dir = camera.position.clone().sub(controls.target).normalize(); flyTo(t.clone().add(dir.multiplyScalar(s * 2.6)), t);
+}
+// 走路：全屋 10 cm 网格，避开墙和家具，门洞可通过
+const EYE = 1.45, FOV = () => (innerWidth / innerHeight < .8 ? 74 : 58);
+const GS = .1, GW = Math.ceil((bx1 - bx0) / GS) + 1, GH = Math.ceil((by1 - by0) / GS) + 1;
+const cost = new Float32Array(GW * GH).fill(Infinity), cellRoom = new Int8Array(GW * GH).fill(-1);
+const cp2 = (i) => [bx0 + (i % GW) * GS, by0 + Math.floor(i / GW) * GS], ci = (p) => Math.max(0, Math.min(GH - 1, Math.round((p[1] - by0) / GS))) * GW + Math.max(0, Math.min(GW - 1, Math.round((p[0] - bx0) / GS)));
+const boxD = (p, b) => Math.hypot(Math.max(b[0] - p[0], 0, p[0] - b[2]), Math.max(b[1] - p[1], 0, p[1] - b[3]));
+for (let i = 0; i < GW * GH; i++) {
+  const p = cp2(i); let dw = 9;
+  for (const w of M.walls) { if (w.kind === 'virtual') continue; const d = segDist(p, [w.x1, w.y1], [w.x2, w.y2]) - w.thick / 2; if (d < dw) {
+    const o = openings.find((o) => o.w === w && o.type !== 'window' && o.type !== 'entry' && (() => { const t = (p[0] - w.x1) * o.u[0] + (p[1] - w.y1) * o.u[1]; return t > o.a + .18 && t < o.b - .18; })()); if (!o) dw = d; } }
+  const r = roomAt(p); if (r) cellRoom[i] = r.i;
+  const df = Math.min(9, ...obst.map((b) => boxD(p, b)));
+  if ((r || dw > .1) && dw > .17 && df > .14 && (r || openings.some((o) => o.type !== 'window' && Math.hypot(p[0] - o.c[0], p[1] - o.c[1]) < (o.b - o.a) / 2 + .2))) cost[i] = 1 + Math.max(0, .5 - Math.min(dw, df)) * 5;
+}
+const snap = (p, r) => { let b = -1, d0 = 1e9; for (let i = 0; i < cost.length; i++) if (cost[i] < 1e8 && (!r || cellRoom[i] === r.i)) { const q = cp2(i), d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < d0) { d0 = d; b = i; } } return b; };
+function route(a, b) {
+  const D = new Float32Array(cost.length).fill(Infinity), from = new Int32Array(cost.length).fill(-1), q = [[0, a]]; D[a] = 0;
+  while (q.length) {
+    let top = q[0]; const last = q.pop(); if (q.length) { q[0] = last; let i = 0; for (;;) { let l = 2 * i + 1; if (l >= q.length) break; if (l + 1 < q.length && q[l + 1][0] < q[l][0]) l++; if (q[l][0] >= q[i][0]) break; [q[i], q[l]] = [q[l], q[i]]; i = l; } }
+    const [d, c] = top; if (c === b) break; if (d > D[c] + 1e-4) continue; const x = c % GW, y = (c - x) / GW;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { if (!dx && !dy) continue; const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue; const n = ny * GW + nx; if (cost[n] > 1e8) continue; const nd = d + Math.hypot(dx, dy) * cost[n]; if (nd < D[n] - 1e-4) { D[n] = nd; from[n] = c; q.push([nd, n]); let i = q.length - 1; while (i && q[(i - 1) >> 1][0] > q[i][0]) { const p = (i - 1) >> 1; [q[i], q[p]] = [q[p], q[i]]; i = p; } } }
+  }
+  if (a !== b && from[b] < 0) return null;
+  const out = []; for (let c = b; c >= 0; c = from[c]) out.push(cp2(c)); out.reverse();
+  for (let k = 0; k < 14; k++) for (let i = 1; i < out.length - 1; i++) out[i] = [(out[i - 1][0] + out[i][0] * 2 + out[i + 1][0]) / 4, (out[i - 1][1] + out[i][1] * 2 + out[i + 1][1]) / 4];
+  return out;
+}
+// 每个房间找一个最好看的站位：看得远、画面里家具和设备多、不贴脸
+const clearView = (a, b) => !walls3.length || (() => { const o = V(a[0], a[1], EYE), d = V(b[0], b[1], EYE).sub(o), L = d.length(); ray.set(o, d.normalize()); ray.far = L - .25; const ok = !ray.intersectObjects(walls3, false).length; ray.far = Infinity; return ok; })();
+const SPOTS = [{ k: 'A', name: '沙发后面', c: [-.95, 2.2], to: [-5.9, 1.75] }, { k: 'B', name: '电视旁边', c: [-4.85, 2.75], to: [-2.2, 1.45] }].map((o) => ({ ...o, p: [o.c[0] + CX, o.c[1] + CY], look: [o.to[0] + CX, o.to[1] + CY] }));
+function bestView(r) {
+  if (r.view) return r.view;
+  const tv = tvSpot[r.id];
+  if (r.type === 'living') { const a = SPOTS[0]; return (r.view = { p: a.p, look: a.look }); }
+  if (tv) { const i = snap(ptOn(tv.e, tv.s + .35, (r.sofaD || 3.4) + .35), r); return (r.view = { p: cp2(i), look: ptOn(tv.e, tv.s, 0) }); }
+  const things = [...furn.filter((f) => f.name !== 'F_chair' && roomAt([(f.b.min.x + f.b.max.x) / 2 + CX, (f.b.min.z + f.b.max.z) / 2 + CY]) === r).map((f) => ({ p: [(f.b.min.x + f.b.max.x) / 2 + CX, (f.b.min.z + f.b.max.z) / 2 + CY], w: { F_bed: 5, F_dtable: 5, F_counter: 3, F_vanity: 3, F_toilet: 1.5, F_plant: 1 }[f.name] ?? 1.2 })),
+    ...r.devs.filter((d) => ['curtain', 'ac', 'rack'].includes(d.kind)).map((d) => ({ p: d.p, w: d.kind === 'curtain' ? 3.5 : 2 }))];
+  let best = null;
+  for (let i = 0; i < cost.length; i++) { if (cellRoom[i] !== r.i || cost[i] > 1e8 || (i % GW) % 2 || Math.floor(i / GW) % 2) continue; const p = cp2(i);
+    for (let k = 0; k < 24; k++) { const a = k / 24 * 6.2832, u = [Math.cos(a), Math.sin(a)]; let sc = 0;
+      for (const t of things) { const v = [t.p[0] - p[0], t.p[1] - p[1]], L = Math.hypot(...v) || .01, c = (v[0] * u[0] + v[1] * u[1]) / L; if (c > .8) sc += t.w * (r.type === 'kitchen' ? 2 : 1) * Math.min(L, 3.2) / 3.2 * (L < 1 ? .2 : 1) * (c > .93 ? 1.15 : 1); }
+      let far = .2; while (far < 6 && inside([p[0] + u[0] * far, p[1] + u[1] * far], r.poly)) far += .2; sc += Math.min(far, 4) * .9;
+      for (const da of [-.62, -.42, -.22, .22, .42, .62]) { const q = [Math.cos(a + da), Math.sin(a + da)]; let f2 = .2; while (f2 < 2.6 && inside([p[0] + q[0] * f2, p[1] + q[1] * f2], r.poly)) f2 += .2; sc -= Math.max(0, 2.2 - f2) * 1.9; } if (!best || sc > best.sc) best = { sc, p, look: [p[0] + u[0] * 2, p[1] + u[1] * 2] }; } }
+  return (r.view = best ? { p: best.p, look: best.look } : { p: r.center, look: [r.center[0], r.center[1] - 1] });
+}
+// 走到一个点之后往哪看：朝开阔的一边，尽量顺着走过来的方向
+function openLook(to) {
+  const p = cp2(snap(to)), c = camPlan(), r = roomAt(p) || insideRoom, v = [p[0] - c[0], p[1] - c[1]], L = Math.hypot(...v) || 1; let best = null;
+  for (let k = 0; k < 24; k++) { const a = k / 24 * 6.2832, u = [Math.cos(a), Math.sin(a)]; let far = .2; while (far < 5 && inside([p[0] + u[0] * far, p[1] + u[1] * far], r.poly)) far += .2; const sc = Math.min(far, 4) + 1.4 * (u[0] * v[0] + u[1] * v[1]) / L; if (!best || sc > best.sc) best = { sc, u }; }
+  return [p[0] + best.u[0] * 2, p[1] + best.u[1] * 2];
+}
+const camPlan = () => [camera.position.x + CX, camera.position.z + CY], camDir = () => { const v = controls.target.clone().sub(camera.position); v.y = 0; return v.normalize(); };
+function insideControls() { controls.minDistance = .01; controls.maxDistance = .2; controls.enableZoom = false; controls.enablePan = false; controls.maxPolarAngle = 2.5; controls.minPolarAngle = .55; controls.rotateSpeed = -.35; }
+function setRoom(r) { if (insideRoom === r) return; insideRoom = r; for (const d of devs) d.hs.classList.toggle('here', d.room === r && d.ctl); }
+function arriveUI(r) { $('#back').hidden = false; $('#btnPh').hidden = r.type !== 'living'; $('#walk').hidden = true; $('#hintTxt').textContent = innerWidth < 600 ? `${r.name} · 点光点试试，点地板走过去` : `${r.name} · 点设备操作 · 点家具量尺寸 · 点地板走过去 · 拖动环顾`; }
+// 屋内走动：沿路线走，眼睛先看路、再转向目的地
+function walkTo(p, look, done, slow = 1) {
+  const a = snap(camPlan()), b = snap(p), R0 = route(a, b); if (!R0) { done?.(); return; }
+  const pts = [camPlan(), ...R0.slice(1)].map((q) => V(q[0], q[1], EYE)); if (pts.length < 2) pts.push(pts[0].clone().add(new THREE.Vector3(.001, 0, 0)));
+  const curve = new THREE.CatmullRomCurve3(pts.filter((_, i) => i % 3 === 0 || i === pts.length - 1)), len = curve.getLength(), d0 = camDir();
+  let d1 = look ? new THREE.Vector3(look[0] - cp2(b)[0], 0, look[1] - cp2(b)[1]).normalize() : null;
+  const turn = d1 ? Math.abs(Math.atan2(d0.x * d1.z - d0.z * d1.x, d0.dot(d1))) : 0;
+  walk = { t0: performance.now(), ms: Math.max(700, len / (1.35 / slow) * 1000, turn * 900 * slow), curve, len, d0, d1, done };
+}
+const lerpDir = (a, b, k) => { const x = Math.atan2(a.x, a.z); let d = Math.atan2(b.x, b.z) - x; d = Math.atan2(Math.sin(d), Math.cos(d)); return new THREE.Vector3(Math.sin(x + d * k), 0, Math.cos(x + d * k)); };
+const ss = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+let walkDir = null;
+function stepWalk(dt) {
+  const w = walk, u = Math.min((performance.now() - w.t0) / w.ms, 1), e = ss(0, 1, u), pos = w.curve.getPointAt(e), left = (1 - e) * w.len, gone = e * w.len;
+  const q = w.curve.getPointAt(Math.min(1, e + Math.max(.02, .9 / Math.max(w.len, .9)))), td = q.clone().sub(pos); td.y = 0;
+  let want = w.len > .7 && td.length() > .05 ? lerpDir(w.d0, td.normalize(), ss(0, .8, gone)) : w.d0; if (w.d1) want = lerpDir(want, w.d1, w.len > .7 ? ss(1.5, .2, left) : e); else if (w.len > .7) want = lerpDir(w.last || want, want, ss(0, .5, left));
+  w.last = want; walkDir = walkDir ? lerpDir(walkDir, want, 1 - Math.exp(-dt * 5)) : want; if (u >= 1 && w.d1) walkDir = lerpDir(walkDir, w.d1, 1 - Math.exp(-dt * 5));
+  camera.position.copy(pos); camera.position.y += Math.sin(gone * 4.2) * .008 * ss(0, .3, Math.min(left, gone)); controls.target.copy(camera.position).add(walkDir.clone().multiplyScalar(.06)); controls.target.y -= .0035;
+  const r = roomAt([pos.x + CX, pos.z + CY]); if (r && r !== insideRoom) { setRoom(r); if (!tour) arriveUI(r); }
+  const turned = !w.d1 || walkDir.dot(w.d1) > .9995; if (u >= 1 && (turned || performance.now() - w.t0 > w.ms + 1500)) { walk = null; w.done?.(); }
+}
+function enterRoom(r, done) {
+  const v = bestView(r); tip(null); for (const h of holos.values()) h.on = false;
+  if (insideRoom) { walkDir = camDir(); walkTo(v.p, v.look, done); return; }
+  const L = Math.hypot(v.look[0] - v.p[0], v.look[1] - v.p[1]) || 1, eye = V(v.p[0], v.p[1], EYE), tgt = V(v.p[0] + (v.look[0] - v.p[0]) / L * .06, v.p[1] + (v.look[1] - v.p[1]) / L * .06, EYE - .0035);
+  setRoom(r); document.body.classList.add('inside'); insideControls(); controls.enabled = false;
+  fly = { t0: performance.now(), ms: 2400, from: [camera.position.clone(), camera.position.clone().add(controls.target.clone().sub(camera.position)), camera.fov], to: [eye, tgt, FOV()], dive: true, done: () => { controls.enabled = true; walkDir = camDir(); done?.(); } };
+  arriveUI(r);
+}
+function leaveRoom() {
+  stopTour(); walk = null; tip(null); spot.visible = false; for (const h of holos.values()) h.on = false; boxTo = 0;
+  setRoom(null); insideRoom = null; document.body.classList.remove('inside'); controls.enabled = true;
+  controls.minDistance = 0; controls.maxDistance = Math.max(span * 3.2, HOME_POS.length() * 1.15); controls.enableZoom = true; controls.enablePan = true; controls.maxPolarAngle = 1.25; controls.minPolarAngle = 0; controls.rotateSpeed = 1;
+  flyTo(HOME_POS.clone(), new THREE.Vector3(0, 0, 0), 1800); $('#back').hidden = true; $('#btnPh').hidden = true; $('#hintTxt').textContent = HINT;
+}
+const HINT = '点一个房间走进去 · 灯、窗帘、电视都能直接点';
+
+// ---------- 一镜漫游：一个镜头走完全屋，走到哪，哪里醒过来 ----------
+const cap = (t, sub) => { const c = $('#cap'); if (!t) { c.classList.remove('on'); return; } c.querySelector('b').textContent = t; c.querySelector('span').textContent = sub; c.classList.add('on'); };
+function stopTour() { if (!tour) return; tour.ids.forEach(clearTimeout); tour = null; document.body.classList.remove('touring'); cap(); $('#btnTour').setAttribute('aria-pressed', 'false'); $('#btnTour').textContent = '一镜漫游'; if (insideRoom) { setHere(); arriveUI(insideRoom); } }
+const setHere = () => { for (const d of devs) d.hs.classList.toggle('here', d.room === insideRoom && d.ctl); };
+function startTour() {
+  const big1 = rooms.filter((r) => r.type === 'bedroom').sort((a, b) => b.area - a.area)[0], by = (t) => rooms.find((r) => r.type === t), dev = (r, k) => r?.devs.filter((d) => d.kind === k) || [];
+  const on = (r, k, v = 1) => dev(r, k).forEach((d) => { if (d.val !== v) { setDev(d, v); snd({ curtain: 'curtain', ac: 'air' }[k] || 'on'); } });
+  const holo = (r, k) => { const d = dev(r, k)[0]; if (d) { showHolo(d, true); snd('holo'); } };
+  const lv = by('living'), stops = [
+    [lv, '客厅', '电视打开，窗帘合上', [[300, () => on(lv, 'tv')], [400, () => holo(lv, 'tv')], [1500, () => on(lv, 'curtain')], [2400, () => { setWx(3); snd('holo'); }]], 5600],
+    [by('dining'), '餐厅', '走到桌边，灯自己亮', [[0, () => on(by('dining'), 'light')]], 2600],
+    [by('kitchen'), '厨房', '燃气、漏水一直有人看着', [[0, () => on(by('kitchen'), 'light')], [700, () => holo(by('kitchen'), 'gas')]], 3400],
+    [big1, big1?.name, '窗帘合上，空调先开好', [[0, () => on(big1, 'light', .35)], [200, () => on(big1, 'lamp')], [900, () => on(big1, 'curtain')], [2000, () => { on(big1, 'ac'); holo(big1, 'ac'); }]], 5600],
+    [lv, '回到客厅', '雨停了，灯也暖了', [[0, () => { setWx(1); on(lv, 'light'); on(lv, 'curtain', 0); }]], 4200]].filter((x) => x[0]);
+  runScene('away', true); for (const h of holos.values()) h.on = false; setWx(1); on(lv, 'light', .5); snd('scene'); if (WG) WG.d.val = 1;
+  const me = (tour = { ids: [] }); document.body.classList.add('touring'); $('#btnTour').setAttribute('aria-pressed', 'true'); $('#btnTour').textContent = '停止漫游'; for (const b of document.querySelectorAll('#scenes button')) b.setAttribute('aria-pressed', 'false'); $('#sheet').classList.remove('open'); $('#btnList').setAttribute('aria-pressed', 'false');
+  const at = (ms, f) => me.ids.push(setTimeout(() => tour === me && f(), ms));
+  const go = (i) => { if (tour !== me) return; const st = stops[i]; if (!st) { stopTour(); return; }
+    const v = bestView(st[0]), arrive = () => { if (tour !== me) return; cap(st[1], st[2]); st[3].forEach(([t, f]) => at(t, f)); at(st[4] - 500, () => cap()); at(st[4], () => go(i + 1)); };
+    if (insideRoom) { walkDir = camDir(); walkTo(v.p, v.look, arrive, 1.15); if (st[0].type !== 'living') dev(st[0], 'light').forEach((d) => setDev(d, .35)); } else enterRoom(st[0], arrive); };
+  go(0);
+}
+$('#btnTour').addEventListener('click', () => (tour ? stopTour() : startTour()));
+$('#btnSnd').addEventListener('click', (ev) => { sndOn = !sndOn; ev.currentTarget.setAttribute('aria-pressed', sndOn); ev.currentTarget.textContent = sndOn ? '声音' : '静音'; if (sndOn) snd('on'); });
+
+// ---------- 场景按钮、点位清单 ----------
+$('#scenes').addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b) runScene(b.dataset.s); });
+$('#btnPts').addEventListener('click', (ev) => { const on = ev.currentTarget.getAttribute('aria-pressed') !== 'true'; ev.currentTarget.setAttribute('aria-pressed', on); document.body.classList.toggle('pts-off', !on); });
+$('#btnList').addEventListener('click', (ev) => { const on = ev.currentTarget.getAttribute('aria-pressed') !== 'true'; ev.currentTarget.setAttribute('aria-pressed', on); $('#sheet').classList.toggle('open', on); });
+const order = { dining: 0, kitchen: 1, living: 2, bedroom: 3, office: 4, bathroom: 5, balcony: 6 };
+const list = rooms.slice().sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9));
+const real = devs.filter((d) => !d.concept); for (const r of rooms) r.devs0 = r.devs.filter((d) => !d.concept);
+const count = (re) => real.filter((d) => re.test(d.req)).length;
+$('#meta').textContent = `户型一 · ${rooms.length} 个房间 · ${real.length} 个点位，按户型自动生成`;
+$('#srcInfo').textContent = `${rooms.length} 个房间 · ${(bx1 - bx0).toFixed(1)} × ${(by1 - by0).toFixed(1)} m · 墙、门、窗都来自识别结果`;
+$('#sum').innerHTML = [[count(/零线/), '个开关盒要留零线'], [count(/窗帘盒/), '个窗帘盒要留插座'], [count(/网线|POE/), '处要预埋网线'], [count(/吊顶/), '处要在吊顶里预留']].map(([n, t]) => `<div><b>${n}</b><span>${t}</span></div>`).join('');
+$('#list').innerHTML = list.filter((r) => r.devs0.some((d) => !d.req.startsWith('无需'))).map((r) => `<h3>${esc(r.name)}</h3><table><tbody>${r.devs0.filter((d) => !d.req.startsWith('无需')).map((d) => `<tr><td>${esc(d.name)}<br><small style="color:var(--mute)">${esc(d.where)}</small></td><td>${esc(d.req)}</td></tr>`).join('')}</tbody></table>`).join('') + `<h3>电池设备（不用布线）</h3><p style="color:var(--mute);font-size:13px;margin:0">${real.filter((d) => d.req.startsWith('无需')).map((d) => esc(d.room.name + d.name)).join('、')}</p>`;
+$('#btnCopy').addEventListener('click', async (ev) => {
+  const txt = list.map((r) => r.devs0.filter((d) => !d.req.startsWith('无需')).map((d) => `${r.name}\t${d.name}\t${d.where}\t${d.req}`).join('\n')).filter(Boolean).join('\n');
+  try { await navigator.clipboard.writeText('房间\t设备\t位置\t预留要求\n' + txt); ev.currentTarget.textContent = '已复制'; } catch { ev.currentTarget.textContent = '复制失败，请手动选择'; }
+});
+
+// ---------- 照片级：站定时换成离线渲染的 360° 全景 ----------
+// 每盏灯单独渲成一层（photo/站位+窗帘_灯.jpg），开关灯 = 把层重新相加，不重渲
+const PH = (() => {
+  const L0 = rooms.find((r) => r.type === 'living'), G = ['ceiling', 'strip', 'tv', 'sky', 'lamp'], small_ = renderer.capabilities.maxTextureSize < 8192 || innerWidth < 900, dir = small_ ? 'photo/m/' : 'photo/', W = small_ ? 3072 : 6144, blobs = new Map();
+  const st = { on: true, op: 0, mix: 1, key: '', spot: null, busy: false, full: false, info: null };
+  fetch('photo/info.json').then((r) => r.json()).then((j) => (st.info = j)).catch(() => { st.on = false; $('#btnPh').hidden = true; });
+  const pick1 = (k) => L0.devs.filter((d) => d.kind === k), main = L0.devs.filter((d) => d.kind === 'light' && d.name !== '电视墙灯带'), strip = L0.devs.find((d) => d.name === '电视墙灯带'), cur = pick1('curtain')[0], tv = pick1('tv')[0], lamp = pick1('lamp')[0];
+  const rt = (type) => new THREE.WebGLRenderTarget(W, W / 2, { type, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, wrapS: THREE.RepeatWrapping });
+  let acc = null, disp = null, front = 0; const stage = new THREE.Texture(); stage.colorSpace = THREE.NoColorSpace; stage.flipY = false; stage.generateMipmaps = false; stage.minFilter = stage.magFilter = THREE.LinearFilter;
+  const qs = new THREE.Scene(), qc = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); quad.frustumCulled = false; qs.add(quad);
+  const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+  const add = new THREE.ShaderMaterial({ uniforms: { t: { value: stage }, k: { value: 1 } }, vertexShader: VS, fragmentShader: 'uniform sampler2D t; uniform float k; varying vec2 vUv; void main(){ vec3 v = min(pow(texture2D(t, vUv).rgb, vec3(2.2)), vec3(.985)); gl_FragColor = vec4(v / (1. - v) * k, 1.); }', blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false, toneMapped: false });
+  const enc = new THREE.ShaderMaterial({ uniforms: { t: { value: null }, e: { value: 1 } }, vertexShader: VS, fragmentShader: 'uniform sampler2D t; uniform float e; varying vec2 vUv; void main(){ vec3 c = texture2D(t, vUv).rgb * e; float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; gl_FragColor = vec4(pow(c / (c + 1.), vec3(1. / 2.2)) + n / 255., 1.); }', depthTest: false, depthWrite: false, toneMapped: false });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({ uniforms: { a: { value: null }, b: { value: null }, m: { value: 1 }, op: { value: 0 } }, side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+    vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `uniform sampler2D a, b; uniform float m, op; varying vec3 d;
+      vec3 dec(sampler2D t, vec2 u){ vec3 c = pow(texture2D(t, u).rgb, vec3(2.2)); return c / max(1. - c, .004); }
+      void main(){ vec3 n = normalize(d); vec2 u = vec2(.5 + atan(-n.z, -n.x) / 6.2831853, .5 + asin(n.y) / 3.14159265); gl_FragColor = vec4(mix(dec(a, u), dec(b, u), m), op); }` }));
+  ball.renderOrder = 5; ball.frustumCulled = false; ball.visible = false; ball.scale.setScalar(5); scene.add(ball);
+  const blob = (n) => { if (!blobs.has(n)) blobs.set(n, fetch(dir + n + '.jpg').then((r) => { if (!r.ok) throw new Error(n); return r.blob(); })); return blobs.get(n); };
+  const weights = () => ({ ceiling: main.reduce((a, d) => a + d.val, 0) / main.length, strip: strip.val, tv: tv.val, sky: 1, lamp: lamp.val });
+  let token = 0;
+  async function compose(spotK) {
+    const me = ++token, w = weights(), set = spotK + (cur.val > .5 ? 1 : 0), inf = st.info[set], use = G.filter((g) => w[g] > .004); st.busy = true;
+    try {
+      const bm = await Promise.all(use.map((g) => blob(set + '_' + g).then((b) => createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' })))); if (me !== token) { bm.forEach((b) => b.close()); return; }
+      acc ??= rt(THREE.HalfFloatType); disp ??= [rt(THREE.UnsignedByteType), rt(THREE.UnsignedByteType)];
+      const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(acc); renderer.setClearColor(0, 1); renderer.clear(); quad.material = add; let mean = 0;
+      use.forEach((g, i) => { stage.image = bm[i]; stage.needsUpdate = true; add.uniforms.k.value = inf[g].s * w[g]; renderer.render(qs, qc); mean += inf[g].m * w[g]; });
+      const nx = st.spot === spotK ? 1 - front : front; // 换站位时直接换底图，同站位时交叉淡化
+      quad.material = enc; enc.uniforms.t.value = acc.texture; enc.uniforms.e.value = Math.min(80, .24 * Math.pow(mean / .2, -.62) / .2 * .62 * Math.pow(Math.max(1, .015 / mean), .42)); renderer.setRenderTarget(disp[nx]); renderer.clear(); renderer.render(qs, qc);
+      renderer.setRenderTarget(old); renderer.autoClear = ac; bm.forEach((b) => b.close());
+      ball.material.uniforms.a.value = disp[st.spot === spotK ? front : nx].texture; ball.material.uniforms.b.value = disp[nx].texture; st.mix = st.spot === spotK ? 0 : 1; front = nx; st.spot = spotK;
+    } catch (e) { console.warn('照片级图层加载失败', e); st.on = false; $('#btnPh').setAttribute('aria-pressed', 'false'); } finally { if (me === token) st.busy = false; }
+  }
+  // 照片级时不画实时家具和墙；墙只写深度，用来挡住窗外的雨雪
+  const keep = new Set([ball, boxLine, spot, WG?.G, tv.fx.scr, ...proxies, ...pick1('ac').map((d) => d.fx.air), ...OUT.objs, city, ground, ...ceils]); const hide = scene.children.filter((o) => !keep.has(o) && !o.isCSS2DObject && !o.isLight && !walls3.includes(o) && !GONE.has(o));
+  // 只写深度、不上色：地板、沙发和两侧窗帘，挡住雨雪
+  const dep = new THREE.MeshBasicMaterial({ colorWrite: false }), occ = new THREE.Group(); occ.visible = false; scene.add(occ);
+  floors.forEach((f) => { const m = new THREE.Mesh(f.geometry, dep); m.position.copy(f.position); occ.add(m); });
+  for (const n of ['L_sofa', 'L_plantA']) scene.getObjectByName(n)?.traverse((m) => { if (m.isMesh) { const q = new THREE.Mesh(m.geometry, dep); m.updateWorldMatrix(true, false); q.applyMatrix4(m.matrixWorld); occ.add(q); } });
+  for (const x of [-5.51, -1.06]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.46, 2.6, .15), dep); m.position.set(x, 1.32, 4.085); occ.add(m); }
+  tv.fx.scr.renderOrder = 6; pick1('ac').forEach((d) => (d.fx.air.renderOrder = 7)); WG?.G.traverse((o) => (o.renderOrder = 7)); OUT.objs.forEach((o) => (o.renderOrder = 6));
+  const chips = SPOTS.map((q) => { const b = document.createElement('button'); b.className = 'sp'; b.textContent = '站到' + q.name; b.addEventListener('click', () => { snd('step'); walkDir = camDir(); walkTo(q.p, q.look); }); const o = new CSS2DObject(b); o.position.set(q.c[0], .75, q.c[1]); scene.add(o); return { q, b }; });
+  $('#btnPh').addEventListener('click', () => { st.on = !st.on; $('#btnPh').setAttribute('aria-pressed', st.on); snd(st.on ? 'on' : 'off'); });
+  return { st, tick(dt) {
+    const x = camera.position, near = insideRoom === L0 && !fly && !walk ? SPOTS.find((q) => Math.hypot(x.x - q.c[0], x.z - q.c[1]) < .16) : null; let want = 0;
+    chips.forEach(({ q, b }) => b.classList.toggle('here', insideRoom === L0 && !fly && !walk && Math.hypot(x.x - q.c[0], x.z - q.c[1]) > .5));
+    if (near && st.on && st.info) {
+      const dx = new THREE.Vector3(near.c[0] - x.x, EYE - x.y, near.c[1] - x.z); if (dx.length() > 1e-4) { dx.multiplyScalar(dx.length() < .002 ? 1 : 1 - Math.exp(-dt * 12)); x.add(dx); controls.target.add(dx); }
+      const w = weights(), key = near.k + (cur.val > .5) + Object.values(w).map((v) => v.toFixed(2)); if (key !== st.key) { st.key = key; compose(near.k); }
+      if (st.spot === near.k && !(st.busy && st.op === 0)) want = 1;
+    } else if (!near) st.key = st.op > .02 ? st.key : '';
+    st.op = want ? Math.min(1, st.op + dt / .7) : Math.max(0, st.op - dt / .35); st.mix = Math.min(1, st.mix + dt / .45);
+    const u = ball.material.uniforms; u.op.value = st.op * st.op * (3 - 2 * st.op); u.m.value = st.mix; ball.visible = st.op > 0; ball.position.copy(x);
+    const full = st.op >= 1; if (full !== st.full) { st.full = full; hide.forEach((o) => (o.visible = !full)); occ.visible = full; M_WALL.colorWrite = !full; renderer.shadowMap.autoUpdate = !full; }
+    bloom.strength = .32 - .2 * st.op;
+    if (full) { ceils.forEach((c) => (c.visible = false)); city.visible = false; }
+    if (st.op > .5 && cur.val > .5) OUT.objs.forEach((o) => (o.visible = false));
+    const bt = $('#btnPh'); bt.classList.toggle('live', st.op > .9); bt.classList.toggle('busy', st.busy && st.op < .9);
+  } };
+})();
+
+// ---------- 渲染循环 ----------
+controls.target.set(0, 0, 0); controls.update();
+const clock = new THREE.Clock(), HL = new THREE.Color(0x2f8fb0);
+function tick() {
+  const dt = Math.min(clock.getDelta(), .05), k = 1 - Math.exp(-dt * 6), T = performance.now() / 1000;
+  for (const d of devs) {
+    const f = d.fx; f.cur = THREE.MathUtils.lerp(f.cur ?? 0, d.val, k); const v = f.cur;
+    if (d.kind === 'lamp') { f.L.intensity = v * 1.6; f.sh.forEach((m) => (m.emissiveIntensity = v * 1.3)); }
+    if (d.kind === 'light') { f.L.intensity = v * (insideRoom ? 6.5 : 9) * (f.k ?? 1); if (f.glow) f.glow.opacity = v; f.diff.forEach((m) => (m.emissiveIntensity = v * 2.4)); }
+    if (d.kind === 'curtain') { const half = f.w / 2, pw = .3 + (half - .3) * v; for (const { m, sd } of f.panels) { const cx = sd * (half - pw / 2); m.scale.x = pw; m.position.copy(V(f.base[0] + f.u[0] * cx, f.base[1] + f.u[1] * cx, 1.38)); } }
+    if (d.kind === 'ac') { f.disp.forEach((m) => (m.emissiveIntensity = v * 2)); f.air.visible = v > .01; f.air.material.uniforms.uT.value = T; f.air.material.uniforms.uOp.value = v; }
+    if (d.kind === 'tv') { f.scr.material.opacity = v; f.TL.intensity = v * 1.6; }
+    if (d.kind === 'speaker') f.ring.forEach((m) => (m.emissiveIntensity = v * (1.2 + .8 * Math.sin(T * 5))));
+    if (d.kind === 'camera') f.led.forEach((m) => { m.emissive.setHex(0xff3b20); m.emissiveIntensity = v * (Math.sin(T * 4) > 0 ? 2.5 : .4); });
+    if (d.kind === 'lock') f.pad.forEach((m) => { m.emissive.setHex(d.val ? 0x5fe0a0 : 0xffb070); m.emissiveIntensity = .8; });
+    if (d.kind === 'heater') f.lamp.forEach((m) => (m.emissiveIntensity = v * 2.2));
+    if (d.kind === 'rack') f.light.forEach((m) => (m.emissiveIntensity = v * 1.5));
+    if (d.kind === 'panel') f.scr.forEach((m) => (m.emissiveIntensity = .5));
+    if (d.model) d.model.traverse((m) => { if (m.isMesh && m.material.userData.base) { if (m.material.userData.hl) m.material.emissive.copy(HL); else if (!['Light diffuser', 'AC display', 'Speaker ring', 'Status LED', 'Lock pad', 'Heater lamp', 'Panel screen', 'Lamp shade'].includes(m.material.name)) m.material.emissive.copy(m.material.userData.base); } });
+  }
+  for (const h of holos.values()) {
+    if (h.on && performance.now() > h.until) h.on = false;
+    h.op = THREE.MathUtils.lerp(h.op, h.on ? 1 : 0, 1 - Math.exp(-dt * (h.on ? 7 : 10)));
+    h.m.uniforms.uT.value = T; h.m.uniforms.uOp.value = h.op * (h.on && h.op < .9 ? (Math.random() > .3 ? 1 : .3) : 1);
+    h.plane.visible = h.beam.visible = h.op > .01; h.plane.scale.set(h.sc, h.sc * (.1 + .9 * Math.min(1, h.op * 1.3)), 1); h.beam.material.opacity = .035;
+    const cp = camera.position.clone(); cp.y = h.plane.position.y; h.plane.lookAt(cp);
+    if (h.plane.visible && (h.d.kind === 'speaker' || h.d.kind === 'camera')) redraw(h, T);
+  }
+  WG?.tick(T, dt); OUT.run(T);
+  boxLine.material.opacity = THREE.MathUtils.lerp(boxLine.material.opacity, performance.now() < boxTo ? .9 : 0, k); boxLine.visible = boxLine.material.opacity > .01;
+  if (fly) { const f = fly, u = Math.min((performance.now() - f.t0) / f.ms, 1), e = u * u * u * (u * (u * 6 - 15) + 10);
+    if (f.dive) { // 俯冲进屋：先落到位，再把视线放平
+      const look = f.from[1].clone().lerp(f.to[0].clone().add(f.to[1].clone().sub(f.to[0]).multiplyScalar(40)), ss(0, .75, u)); camera.position.lerpVectors(f.from[0], f.to[0], e); camera.position.y = THREE.MathUtils.lerp(f.from[0].y, f.to[0].y, ss(0, .96, u)); const v = look.sub(camera.position).normalize(), fin = f.to[1].clone().sub(f.to[0]).normalize(); v.lerp(fin, ss(.6, 1, u)).normalize(); controls.target.copy(camera.position).add(v.multiplyScalar(.06)); camera.lookAt(controls.target);
+    } else { camera.position.lerpVectors(f.from[0], f.to[0], e); controls.target.lerpVectors(f.from[1], f.to[1], e); }
+    camera.fov = THREE.MathUtils.lerp(f.from[2], f.to[2], e); frame(); if (u >= 1) { fly = null; if (!insideRoom) controls.minDistance = 4; f.done?.(); } }
+  else if (walk) stepWalk(dt);
+  const under = camera.position.y < H - .02; for (const c of ceils) c.visible = under; city.visible = under; city.position.copy(camera.position); ground.visible = !under;
+  if (!(fly && fly.dive)) controls.update(); PH.tick(dt); composer.render(); css.render(scene, camera); requestAnimationFrame(tick);
+}
+addEventListener('resize', () => { if (insideRoom && !fly) camera.fov = FOV(); frame(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); css.setSize(innerWidth, innerHeight); });
+runScene('home', true); setWx(1);
+if (/^(localhost|127\.)/.test(location.hostname)) window.__demo = { scene, THREE, PH, pick, holos, SPOTS, walkTo, devs, rooms, toggle, enterRoom, leaveRoom, runScene, camera, controls, startTour, setWx, bestView, furn, showFurn, hobs, get state() { return { room: insideRoom?.name, walk: !!walk, fly: !!fly, tour: !!tour }; } };
+$('#load').remove();
+tick();
+// 开场：先看一眼整套房子，再落进客厅
+const L0 = rooms.find((r) => r.type === 'living'); let touched = false; addEventListener('pointerdown', () => (touched = true), { once: true });
+if (L0 && !matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => { if (!touched && !insideRoom) enterRoom(L0); }, 1800);
+}
+</script>
+</body>
+</html>

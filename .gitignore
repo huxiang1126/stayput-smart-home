@@ -1,0 +1,17 @@
+# 大体积的原始渲染和素材不进仓库，按 README 可以重新生成
+*.exr
+照片级测试/素材/*/
+照片级测试/素材/*.hdr
+照片级测试/tmp*/
+照片级测试/t_*.jpg
+照片级测试/g_*.jpg
+照片级测试/all.log
+照片级测试/scene.glb
+照片级测试/render.py
+照片级测试/mix.py
+照片级测试/[0-9]_*.jpg
+index_v*.html
+models/out/
+.DS_Store
+._*
+__pycache__/
