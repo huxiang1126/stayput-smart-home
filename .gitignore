@@ -15,3 +15,10 @@ models/out/
 .DS_Store
 ._*
 __pycache__/
+待续.md
+*.blend
+*.blend1
+home.glb
+照片级测试/all2.log
+照片级测试/export_home.log
+照片级测试/pano_*.exr
